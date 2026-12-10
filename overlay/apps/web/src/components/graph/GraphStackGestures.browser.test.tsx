@@ -192,14 +192,13 @@ it(
     expect(front).toBe(order[0]);
     const before = new Map([stackNode(), ...order.map(nodeOf)].map((n) => [n, topLeftOf(n)]));
 
-    // The drag begins once the pointer passes the click threshold, on the first of 12 steps.
     await drag(centreOf(nodeOf(front)), { x: 240, y: 120 });
     await restPointer();
     const moved = [...before].map(([element, at]) => {
       const now = topLeftOf(element);
       return { x: Math.round(now.x - at.x), y: Math.round(now.y - at.y) };
     });
-    expect(moved).toEqual(moved.map(() => ({ x: 220, y: 110 })));
+    expect(moved).toEqual(moved.map(() => ({ x: 240, y: 120 })));
     expect(treeOrder()).toEqual(order);
     expect(frontOfTrees()).toBe(front);
     expect(pins()).toEqual(["group:trees"]);
@@ -236,7 +235,7 @@ it(
         x: Math.round(topLeftOf(element).x - selectionBefore[index]!.x),
         y: Math.round(topLeftOf(element).y - selectionBefore[index]!.y),
       })),
-    ).toEqual(selection.map(() => ({ x: 0, y: 110 })));
+    ).toEqual(selection.map(() => ({ x: 0, y: 120 })));
     expect(treeOrder()).toEqual([order[0], order[2]]);
 
     const title = mockThreads.find((thread) => keyOf(thread.id) === front)!.title;

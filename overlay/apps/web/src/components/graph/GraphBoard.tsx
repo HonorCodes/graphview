@@ -467,6 +467,11 @@ export function GraphBoard(props: {
   const openMenu = useRef<symbol | null>(null);
   const [runs, setRuns] = useState<ReadonlyMap<string, GraphEdgeRun>>(NO_RUNS);
   const [zoomLevel, setZoomLevel] = useState<GraphZoomLevel>("cards");
+  /**
+   * A card, stack, selection or rubber band is held: nothing lays the board out until it lets go.
+   * A ref, so a press does not render the board.
+   */
+  const holding = useRef(false);
   const far = zoomLevel === "labels";
   const [, setLearnedEdges] = useGraphLearnedEdges();
 
@@ -1242,13 +1247,19 @@ export function GraphBoard(props: {
     return () => clearTimeout(timer);
   }, [tidyReportId, clearTidyReport]);
   const relayoutForHubs = useStableCallback(() => tidy("automatic"));
+  const relayoutWaiting = useRef(false);
   // Choosing another hub layout lays the board out again, once; a new default alone never does.
   const hubsChanged =
     graphHubsChanged(layout.hubs, unitLinks.hubs) ||
     graphHubLayoutChanged(layout.hubLayout, hubLayoutChoice);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lays the board out again once when links change who is a hub; the canvas eases the cards to their new slots
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lays the board out again once when links change who is a hub, after the release if something is held; the canvas eases the cards to their new slots
   useEffect(() => {
-    if (hubsChanged) relayoutForHubs();
+    if (!hubsChanged) return;
+    if (holding.current) {
+      relayoutWaiting.current = true;
+      return;
+    }
+    relayoutForHubs();
   }, [hubsChanged, relayoutForHubs]);
 
   /**
@@ -1300,16 +1311,40 @@ export function GraphBoard(props: {
     });
   });
   const orbitLanes = graphOrbitLanes(orbit.slots);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settles the orbits once lanes have stopped leaving or joining for a moment, so several departures make one move; a board just loaded keeps its places
+  /** The settle waiting for lanes to stop leaving or joining, until it has run. */
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const settleUnlessHeld = useStableCallback(() => {
+    if (holding.current) return;
+    settleTimer.current = undefined;
+    settleOrbits();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settles the orbits once lanes have stopped leaving or joining for a moment and nothing is held, so several departures make one move; a board just loaded keeps its places
   useEffect(() => {
     if (settledLanes.current === null) {
       settledLanes.current = orbitLanes;
       return;
     }
     if (hubLayout !== "orbit" || orbitLanes === settledLanes.current) return;
-    const timer = setTimeout(settleOrbits, GRAPH_ORBIT_SETTLE_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [hubLayout, orbitLanes, settledLanes, settleOrbits]);
+    settleTimer.current = setTimeout(settleUnlessHeld, GRAPH_ORBIT_SETTLE_DELAY_MS);
+    return () => {
+      clearTimeout(settleTimer.current);
+      settleTimer.current = undefined;
+    };
+  }, [hubLayout, orbitLanes, settledLanes, settleUnlessHeld]);
+
+  /** A release runs a layout held back meanwhile: a settle after its usual wait, from now. */
+  const holdBoard = (held: boolean) => {
+    holding.current = held;
+    if (held) return;
+    if (settleTimer.current !== undefined) {
+      clearTimeout(settleTimer.current);
+      settleTimer.current = setTimeout(settleUnlessHeld, GRAPH_ORBIT_SETTLE_DELAY_MS);
+    }
+    if (relayoutWaiting.current) {
+      relayoutWaiting.current = false;
+      relayoutForHubs();
+    }
+  };
 
   /** Opens a stack at once, as focus does; hover asks through `requestFan` instead. */
   const fan = (groupId: string | null) => {
@@ -2078,6 +2113,7 @@ export function GraphBoard(props: {
       edgeTypes={EDGE_TYPES}
       onNodesChange={handleNodesChange}
       onSelectionCommit={setSelected}
+      onHoldChange={holdBoard}
       selectInBox={(box) => graphBoxHits(box, boxTargets())}
       carrierOf={(node) =>
         node.type === "session" &&

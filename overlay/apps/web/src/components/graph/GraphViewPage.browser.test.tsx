@@ -620,6 +620,108 @@ it("draws cards, then chips, then one label per topic and per topic-less session
   await vi.waitFor(() => expect(count("[data-graph-label]")).toBe(0));
 });
 
+it("draws every session as a titled chip with a status dot, and leaves no label blank far out", async () => {
+  localStorage.clear();
+  localStorage.setItem(
+    "t3code:graph-view:layout",
+    JSON.stringify({
+      slotGeometry: "compact",
+      pins: {},
+      slots: {},
+      viewport: { x: 400, y: 300, zoom: 1 },
+    }),
+  );
+  const topics = { ledger: "Ledger", trees: "Trees", launch: "Launcher" };
+  const topicOf = { lod: "ledger", wind: "ledger", trees: "trees", launch: "launch" };
+  localStorage.setItem(
+    "t3code:graph-view:groups",
+    JSON.stringify({
+      groups: Object.fromEntries(
+        Object.entries(topics).map(([id, name], index) => [id, { name, colorIndex: index }]),
+      ),
+      members: Object.fromEntries([
+        ...Object.entries(topicOf).map(([id, groupId]) => [keyOf(id), { groupId, manual: true }]),
+        [keyOf("loose"), { groupId: null, manual: true }],
+      ]),
+    }),
+  );
+  const fromHub = { delegatedFrom: delegatedBy("hub") };
+  const titles = {
+    hub: "conductor-1",
+    lod: "Ledger Invoice PDF",
+    wind: "ledger-retry-queue",
+    trees: "Tree Generation",
+    launch: "Launcher v0.9.4",
+    loose: "Scratch notes",
+  };
+  mockThreads = [
+    session("hub", { title: titles.hub }),
+    session("lod", { title: titles.lod, ...fromHub }),
+    session("wind", { title: titles.wind }),
+    session("trees", { title: titles.trees, ...fromHub }),
+    session("launch", { title: titles.launch, hasPendingUserInput: true, ...fromHub }),
+    session("loose", { title: titles.loose }),
+  ];
+  await using screen = await renderBoard();
+  const count = (selector: string) => document.querySelectorAll(selector).length;
+  const zoomUntil = async (button: string, done: () => boolean) => {
+    for (let step = 0; step < 30 && !done(); step++) {
+      await screen.getByRole("button", { name: button }).click();
+    }
+    await vi.waitFor(() => expect(done()).toBe(true), { timeout: 3000 });
+  };
+  await vi.waitFor(() => expect(count("[data-graph-card]")).toBe(6));
+  await zoomUntil("Zoom out", () => count("[data-graph-chip]") > 0);
+  const chipOf = (id: string) =>
+    document.querySelector<HTMLElement>(`[data-graph-card="${CSS.escape(keyOf(id))}"]`)!;
+  const inside = (inner: DOMRect, outer: DOMRect) =>
+    inner.width > 0 &&
+    inner.height > 0 &&
+    inner.left >= outer.left - 1 &&
+    inner.right <= outer.right + 1 &&
+    inner.top >= outer.top - 1 &&
+    inner.bottom <= outer.bottom + 1;
+  // The stack's front chip, and every session not stacked, shows whole and on top.
+  const shown = ["hub", "lod", "trees", "launch", "loose"] as const;
+  await vi.waitFor(() => {
+    for (const id of shown) {
+      const chip = chipOf(id);
+      expect(chip.hasAttribute("data-graph-chip"), id).toBe(true);
+      const box = chip.getBoundingClientRect();
+      const [dot, title] = chip.querySelectorAll<HTMLElement>(":scope > div > span");
+      expect(title?.textContent, id).toBe(titles[id]);
+      const titleBox = title!.getBoundingClientRect();
+      expect(inside(titleBox, box), `${id} title inside its chip`).toBe(true);
+      const centre = { x: titleBox.left + 8, y: titleBox.top + titleBox.height / 2 };
+      expect(chip.contains(document.elementFromPoint(centre.x, centre.y)), id).toBe(true);
+      expect(dot?.getAttribute("aria-hidden"), id).toBe("true");
+      expect(inside(dot!.getBoundingClientRect(), box), `${id} dot inside its chip`).toBe(true);
+      expect(getComputedStyle(dot!).backgroundColor, id).not.toBe("rgba(0, 0, 0, 0)");
+    }
+  });
+  const hueBar = (id: string) => chipOf(id).querySelector(":scope > span.bg-graph-hue");
+  expect(["lod", "trees", "launch"].map((id) => hueBar(id) !== null)).toEqual([true, true, true]);
+  expect(["hub", "loose"].map((id) => hueBar(id) !== null)).toEqual([false, false]);
+  const hubBorder = getComputedStyle(chipOf("hub"));
+  expect(hubBorder.borderTopStyle).toBe("dashed");
+  expect(Number.parseFloat(hubBorder.borderTopWidth)).toBeGreaterThan(2);
+  expect(chipOf("launch").hasAttribute("data-graph-needs-you")).toBe(true);
+  expect(document.querySelector("[data-graph-stack-tab]")?.textContent).toBe("Ledger2");
+
+  await zoomUntil("Zoom out", () => count("[data-graph-label]") > 0);
+  await vi.waitFor(() => expect(count("[data-graph-card], [data-graph-chip]")).toBe(0));
+  const labels = [...document.querySelectorAll<HTMLElement>("[data-graph-label]")];
+  expect(labels).toHaveLength(5);
+  for (const label of labels) {
+    expect(label.textContent?.trim()).not.toBe("");
+    expect(label.getBoundingClientRect().width).toBeGreaterThan(0);
+  }
+  const names = ["Launcher", "Ledger", "Trees", titles.hub, titles.loose];
+  expect(
+    names.map((name) => labels.filter((label) => label.textContent!.startsWith(name)).length),
+  ).toEqual([1, 1, 1, 1, 1]);
+});
+
 it("shows the board overview only when nothing is in view, unless M keeps it shown", async () => {
   localStorage.clear();
   localStorage.setItem(

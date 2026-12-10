@@ -5,7 +5,7 @@ import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
-import { render } from "../../../test/render";
+import { fakeTimers, render } from "../../../test/render";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../../test-fixtures";
 import { GraphViewPage } from "./GraphViewPage";
@@ -57,6 +57,9 @@ vi.mock(import("./graphHistoryRead"), () => ({
 
 let mockTurnItems: unknown[] = [];
 const GROUPS_KEY = "t3code:graph-view:groups";
+const LAYOUT_KEY = "t3code:graph-view:layout";
+/** How long the board waits, once lanes stop leaving or joining, before it settles the orbits. */
+const SETTLE_DELAY_MS = 2000;
 // Four scripted drags with a dozen real pointer moves each take a while on a loaded runner.
 const INTERLEAVED_TEST_TIMEOUT_MS = 60_000;
 const keyOf = (id: string) => `environment-test:${id}`;
@@ -157,10 +160,20 @@ function expectSettledInvariants() {
   expect(document.querySelectorAll(".ring-primary")).toHaveLength(0);
 }
 
-/** The dragged card is the topmost thing under the pointer and covers what it passes over. */
+/** Where the pointer took hold of each card, from the top left of its node. */
+const grabs = new Map<string, { x: number; y: number }>();
+
+/**
+ * The dragged card is the topmost thing under the pointer, still held at the point the pointer
+ * took, and covers what it passes over.
+ */
 function expectHeldOnTop(id: string, pointer: { x: number; y: number }) {
   const held = nodeOf(id)!;
   expect(held.contains(document.elementFromPoint(pointer.x, pointer.y))).toBe(true);
+  const at = held.getBoundingClientRect();
+  const grab = grabs.get(id)!;
+  expect(Math.abs(at.left + grab.x - pointer.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(at.top + grab.y - pointer.y)).toBeLessThanOrEqual(1);
   const card = held.querySelector<HTMLElement>("[data-graph-card]")!;
   expect(cardOpacity(card)).toBe(1);
   expect(opaque(getComputedStyle(card).backgroundColor)).toBe(true);
@@ -190,6 +203,8 @@ async function dragTo(id: string, to: () => { x: number; y: number }, steps = 12
     `${id} under the pointer`,
   ).toBe(true);
   await commands.pointerMove(from.x, from.y);
+  const rect = nodeOf(id)!.getBoundingClientRect();
+  grabs.set(id, { x: from.x - rect.left, y: from.y - rect.top });
   await commands.pointerDown();
   const target = to();
   for (let step = 1; step <= steps; step++) {
@@ -207,12 +222,7 @@ it(
     localStorage.clear();
     localStorage.setItem(
       "t3code:graph-view:layout",
-      JSON.stringify({
-        slotGeometry: "lattice",
-        pins: {},
-        slots: {},
-        viewport: { x: 500, y: 320, zoom: 0.8 },
-      }),
+      JSON.stringify({ pins: {}, slots: {}, viewport: { x: 500, y: 320, zoom: 0.8 } }),
     );
     localStorage.setItem(
       GROUPS_KEY,
@@ -285,6 +295,95 @@ it(
     await restPointer();
     expectSettledInvariants();
     expect(treeMembers().length).toBeGreaterThan(5);
+  },
+  INTERLEAVED_TEST_TIMEOUT_MS,
+);
+
+it(
+  "lays nothing out while a card is held through a burst of new lanes, then settles once after the release",
+  async () => {
+    const lanes = Array.from({ length: 3 }, (_, index) => `lane-${index}`);
+    const burst = Array.from({ length: 8 }, (_, index) => `b${index}`);
+    mockThreads = [
+      session("hub", "conductor"),
+      ...lanes.map((id) => session(id, `lane-task-${id}`)),
+      session("l1", "loose-task-0"),
+    ];
+    localStorage.clear();
+    localStorage.setItem("t3code:graph-view:auto-group", "false");
+    localStorage.setItem(
+      "t3code:graph-view:edges",
+      JSON.stringify([...lanes, ...burst].map((id) => [keyOf("hub"), keyOf(id)])),
+    );
+    await page.viewport(1280, 800);
+    await using screen = await render(board(), { router: "/graph" });
+    await vi.waitFor(() => expect(document.querySelectorAll("[data-graph-card]").length).toBe(5));
+    await restPointer();
+    // Where each node lies on the board, whatever the view.
+    const placesOf = () =>
+      new Map(
+        [...document.querySelectorAll<HTMLElement>(".react-flow__node")].map(
+          (node) => [node.dataset.id!, node.style.transform] as const,
+        ),
+      );
+    const before = placesOf();
+    const clock = () => Number(vi.getMockedSystemTime() ?? 0);
+    const orbitWrites: { at: number; orbits: string }[] = [];
+    const setItem = Storage.prototype.setItem;
+    using _writes = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key === LAYOUT_KEY) {
+        orbitWrites.push({ at: clock(), orbits: JSON.stringify(JSON.parse(value).orbits) });
+      }
+      setItem.call(this, key, value);
+    });
+
+    const pane = document.querySelector(".react-flow__pane")!.getBoundingClientRect();
+    const pointer = await dragTo("l1", () => ({ x: pane.left + 160, y: pane.bottom - 160 }));
+    const view = () =>
+      document.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform;
+    const viewBefore = view();
+    {
+      using _timers = fakeTimers();
+      mockThreads = [...mockThreads, ...burst.map((id) => session(id, `burst-${id}`))];
+      await screen.rerender(board());
+      await vi.waitFor(() =>
+        expect(document.querySelectorAll("[data-graph-card]").length).toBe(13),
+      );
+      vi.advanceTimersByTime(SETTLE_DELAY_MS * 2);
+    }
+    // Anything laid out anew would now ease to its new place.
+    await settled();
+    expectHeldOnTop("l1", pointer);
+    expect(view()).toBe(viewBefore);
+    const during = placesOf();
+    for (const [id, place] of before) {
+      if (id !== keyOf("l1")) expect(during.get(id), id).toBe(place);
+    }
+    expect(orbitWrites).toEqual([]);
+
+    // The release saves the drop; the settle held back runs once, its usual delay after.
+    let released = 0;
+    {
+      using _timers = fakeTimers();
+      await commands.pointerUp();
+      released = clock();
+      await vi.waitFor(() => expect(orbitWrites.length).toBeGreaterThan(0), { interval: 1 });
+      vi.advanceTimersByTime(SETTLE_DELAY_MS * 3);
+      await vi.waitFor(
+        () => expect(new Set(orbitWrites.map((write) => write.orbits)).size).toBe(2),
+        { interval: 1 },
+      );
+      vi.advanceTimersByTime(SETTLE_DELAY_MS * 3);
+    }
+    await restPointer();
+    const [dropped, ...rest] = orbitWrites;
+    const settles = rest.filter((write) => write.orbits !== dropped!.orbits);
+    expect(new Set(settles.map((write) => write.orbits)).size).toBe(1);
+    expect(settles.every((write) => write.at - released >= SETTLE_DELAY_MS)).toBe(true);
   },
   INTERLEAVED_TEST_TIMEOUT_MS,
 );

@@ -33,35 +33,45 @@ function samePosition(a: XYPosition, b: XYPosition): boolean {
   return a.x === b.x && a.y === b.y;
 }
 
-function sameNode(shown: Node, next: Node, keepSelection: boolean): boolean {
+interface GraphMergeOptions {
+  /** A rubber band is out: the canvas keeps its selection. */
+  readonly keepSelection: boolean;
+  /** Something is held: every node already drawn outside a stack keeps its place. */
+  readonly keepPlaces?: boolean;
+}
+
+function keepsPlace(shown: Node, options: GraphMergeOptions): boolean {
+  return shown.dragging === true || (options.keepPlaces === true && shown.parentId === undefined);
+}
+
+function sameNode(shown: Node, next: Node, options: GraphMergeOptions): boolean {
   const shownFields = new Map(Object.entries(shown));
   const nextFields = new Map(Object.entries(next));
   for (const key of new Set([...shownFields.keys(), ...nextFields.keys()])) {
-    if (CANVAS_FIELDS.has(key) || (keepSelection && key === "selected")) continue;
+    if (CANVAS_FIELDS.has(key) || (options.keepSelection && key === "selected")) continue;
     if (!sameValue(shownFields.get(key), nextFields.get(key))) return false;
   }
   return (
     shallowEqual(shown.data, next.data, (a, b) => sameValue(a, b)) &&
-    (shown.dragging === true || samePosition(shown.position, next.position))
+    (keepsPlace(shown, options) || samePosition(shown.position, next.position))
   );
 }
 
 /**
  * The nodes to draw when the board lays out `next`: every node that did not change keeps the
  * object drawn now, so the canvas neither redraws it nor forgets its measured size, and a node
- * being dragged keeps the place the pointer gave it. While a rubber band is out the canvas keeps
- * its selection too. Returns `shown` itself when nothing changed.
+ * being dragged keeps the place the pointer gave it. Returns `shown` itself when nothing changed.
  */
 export function mergeGraphFlowNodes<N extends Node>(
   shown: N[],
   next: readonly N[],
-  options: { readonly keepSelection: boolean } = { keepSelection: false },
+  options: GraphMergeOptions = { keepSelection: false },
 ): N[] {
   const shownById = new Map(shown.map((node) => [node.id, node] as const));
   let changed = shown.length !== next.length;
   const merged = next.map((node, index) => {
     const previous = shownById.get(node.id);
-    if (previous && sameNode(previous, node, options.keepSelection)) {
+    if (previous && sameNode(previous, node, options)) {
       if (shown[index] !== previous) changed = true;
       return previous;
     }
@@ -70,7 +80,8 @@ export function mergeGraphFlowNodes<N extends Node>(
     return {
       ...node,
       ...(previous.measured ? { measured: previous.measured } : {}),
-      ...(previous.dragging === true ? { position: previous.position, dragging: true } : {}),
+      ...(keepsPlace(previous, options) ? { position: previous.position } : {}),
+      ...(previous.dragging === true ? { dragging: true } : {}),
       ...(options.keepSelection ? { selected: previous.selected === true } : {}),
     };
   });

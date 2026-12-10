@@ -51,6 +51,22 @@ describe("mergeGraphFlowNodes", () => {
     expect(mergeGraphFlowNodes(shown, [card("a", 0)])[0]?.selected).toBeUndefined();
   });
 
+  it("keeps every drawn place outside a stack while something is held, and adds arrivals", () => {
+    const loose = card("a", 0);
+    const member = card("m", 10, { parentId: "group:s" });
+    const shown = [loose, member];
+    const next = [card("a", 300), card("m", 40, { parentId: "group:s" }), card("n", 600)];
+    const held = mergeGraphFlowNodes(shown, next, { keepSelection: true, keepPlaces: true });
+    expect(held.map((node) => [node.id, node.position.x])).toEqual([
+      ["a", 0],
+      ["m", 40],
+      ["n", 600],
+    ]);
+    expect(held[0]).toBe(loose);
+    const released = mergeGraphFlowNodes(held, next);
+    expect(released[0]?.position).toEqual({ x: 300, y: 0 });
+  });
+
   it("treats a rebuilt session with a different link as changed", () => {
     const shown = [card("a", 0)];
     const next = { ...card("a", 0), data: { title: "a", session: { key: "a", links: ["x"] } } };

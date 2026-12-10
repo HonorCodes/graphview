@@ -369,9 +369,12 @@ function GraphSessionCard(
     isWoke: session.isWoke,
     goalActive: thread.goal?.status === "active",
   });
+  // A scaled chip takes no room, so a loose card, sized by its content, would shrink round the
+  // unscaled chip and clip it: a chip keeps a card's height.
   const statusStyle = {
     ...graphHueStyle(hue),
     "--label": GRAPH_STATUS_COLOR[session.status],
+    ...(chip ? { height: GRAPH_CARD_HEIGHT } : {}),
   } as CSSProperties;
   return (
     <div
