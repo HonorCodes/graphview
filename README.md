@@ -26,7 +26,7 @@ Each session gets a topic, shown as a coloured tab on its card. Sessions that sh
 
 ### Hubs and the orbit layout
 
-A session linked to two or more others is a hub. In the default Orbit layout, a hub's linked sessions sit round it with every spoke kept clear of the cards. With one hub of up to twelve linked sessions, the spacing is relaxed so that the orbit is as tight as the cards allow. Larger orbits, and boards with more than one hub, use rings. Labs also offers Lattice (aligned rows and columns round each hub) and Grid (the board's slots near the hub).
+A session linked to sessions in two or more topics other than its own is a hub, and it stands on its own instead of in a stack. In the default Orbit layout, a hub's linked sessions sit round it with every spoke kept clear of the cards. With one hub of up to twelve linked sessions, the spacing is relaxed so that the orbit is as tight as the cards allow. Larger orbits, and boards with more than one hub, use rings. Labs also offers Lattice (aligned rows and columns round each hub) and Grid (the board's slots near the hub).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/board-dark.png">
@@ -76,9 +76,9 @@ A session that waits for your input, an approval or a request gets a thicker bor
 
 ### Semantic zoom
 
-As you zoom out, cards turn into title chips and then into one label per topic and per session without a topic, so a large board stays readable. Press `Alt+F` to show or hide the labels.
+As you zoom out, cards turn into chips that show each session's title, and then into one label per topic and per session without a topic, so a large board stays readable. Zooming back in goes through the same steps in reverse. Press `Alt+F` to show or hide the labels.
 
-<p align="center"><img src="docs/zoom.webp" width="720" alt="Animation of the board zooming out until the cards collapse into topic labels, then zooming back in"></p>
+<p align="center"><img src="docs/zoom.webp" width="720" alt="Animation of the board zooming out from full cards to title chips and then to topic labels, and zooming back in through chips to cards"></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/labels-dark.png">
@@ -96,7 +96,7 @@ Board edits can be undone with `Ctrl+Z` and redone with `Ctrl+Shift+Z`: topics, 
 
 ### Placed and pinned cards
 
-A card you drag is placed: it stays where you put it until the next Tidy. Press `P` to pin a card, and Tidy (`T`) leaves it where it is. `Shift+T` unpins every card and tidies the whole board.
+A card you drag is placed: it stays where you put it until the next Tidy. A held card, stack or selection stays under the pointer at any zoom, and the board does not rearrange itself until you let go. Press `P` to pin a card, and Tidy (`T`) leaves it where it is. `Shift+T` unpins every card and tidies the whole board.
 
 ### Settings
 
@@ -128,7 +128,7 @@ T3 Code has no plug-in interface for views. Its custom-frontend option replaces 
 ### Build
 
 ```sh
-git clone <this repository> graphview
+git clone https://github.com/HonorCodes/graphview.git
 cd graphview
 ./build.sh
 ```
