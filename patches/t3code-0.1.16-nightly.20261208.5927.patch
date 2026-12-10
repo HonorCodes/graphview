@@ -1,0 +1,3544 @@
+diff --git a/apps/web/package.json b/apps/web/package.json
+index 440573773c..c9cdc2d759 100644
+--- a/apps/web/package.json
++++ b/apps/web/package.json
+@@ -60,6 +60,7 @@
+     "@tiptap/pm": "^3.31.3",
+     "@tiptap/react": "^3.31.3",
+     "@tiptap/starter-kit": "^3.31.3",
++    "@xyflow/react": "^13.0.3",
+     "canvas-confetti": "1.9.4",
+     "class-variance-authority": "^0.7.1",
+     "culori": "^4.0.2",
+diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
+index 60a7bbbddc..f3529951db 100644
+--- a/apps/web/src/components/CommandPalette.tsx
++++ b/apps/web/src/components/CommandPalette.tsx
+@@ -76,6 +76,7 @@ import {
+   MessageSquareDashedIcon,
+   LinkIcon,
+   MessageSquareIcon,
++  NetworkIcon,
+   PaletteIcon,
+   RotateCcwIcon,
+   SettingsIcon,
+@@ -1935,6 +1936,18 @@ function OpenCommandPaletteDialog(props: {
+     });
+   }
+ 
++  actionItems.push({
++    kind: "action",
++    value: "action:graph",
++    searchTerms: ["graph", "board", "canvas", "map", "sessions", "overview"],
++    title: gt`Open graph view`,
++    icon: <NetworkIcon className={ITEM_ICON_CLASS} />,
++    shortcutCommand: "graph.open",
++    run: async () => {
++      await navigate({ to: "/graph" });
++    },
++  });
++
+   actionItems.push({
+     kind: "action",
+     value: "action:usage",
+diff --git a/apps/web/src/components/chat/timelineScrollAnchoring.ts b/apps/web/src/components/chat/timelineScrollAnchoring.ts
+index 70f4e63929..fd300c0942 100644
+--- a/apps/web/src/components/chat/timelineScrollAnchoring.ts
++++ b/apps/web/src/components/chat/timelineScrollAnchoring.ts
+@@ -113,6 +113,21 @@ export function readTimelinePosition(threadKey: string) {
+   return rememberedTimelinePositions.get(threadKey);
+ }
+ 
++/**
++ * Puts `position` in place of the thread's remembered position, or forgets it with undefined, and
++ * returns what was remembered: a view that must open at the end sets the route's aside and puts it
++ * back when it closes.
++ */
++export function swapTimelinePosition(
++  threadKey: string,
++  position: RememberedTimelinePosition | undefined,
++): RememberedTimelinePosition | undefined {
++  const previous = rememberedTimelinePositions.get(threadKey);
++  rememberedTimelinePositions.delete(threadKey);
++  if (position !== undefined) rememberedTimelinePositions.set(threadKey, position);
++  return previous;
++}
++
+ export function rememberTimelinePosition(
+   threadKey: string,
+   position: RememberedTimelinePosition,
+diff --git a/apps/web/src/components/settings/KeybindingsSettings.logic.ts b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
+index dabe55dd8b..34de031034 100644
+--- a/apps/web/src/components/settings/KeybindingsSettings.logic.ts
++++ b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
+@@ -522,6 +522,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+   "filePicker.toggle": msg("File Picker: Toggle"),
+   "projectSearch.toggle": msg("Project Search: Toggle"),
+   "usage.open": msg("Usage: Toggle"),
++  "graph.open": msg("Graph View: Open"),
+   "theme.select": msg("Theme: Select"),
+   "appearance.cycle": msg("Appearance: Cycle"),
+   "themeEditor.toggle": msg("Theme Editor: Toggle"),
+diff --git a/apps/web/src/components/settings/LabsSettingsPanel.tsx b/apps/web/src/components/settings/LabsSettingsPanel.tsx
+index 16a8df1f03..5246b94470 100644
+--- a/apps/web/src/components/settings/LabsSettingsPanel.tsx
++++ b/apps/web/src/components/settings/LabsSettingsPanel.tsx
+@@ -31,6 +31,18 @@ import {
+ } from "./useScopedSettings";
+ import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
+ import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
++import {
++  useGraphAutoGroup,
++  useGraphChimeEnabled,
++  useGraphChimeVolume,
++  useGraphHubLayout,
++  useGraphLinkStyle,
++  useGraphWheelMode,
++  type GraphChimeVolume,
++  type GraphLinkStyle,
++} from "../graph/graphViewPreferences";
++import type { GraphHubLayout } from "../graph/GraphView.logic";
++import type { GraphWheelMode } from "../graph/graphWheel.logic";
+ 
+ /** Features still settling in. */
+ export function LabsSettingsPanel() {
+@@ -39,6 +51,12 @@ export function LabsSettingsPanel() {
+     <SettingsPageContainer>
+       <SettingsSection id="beta" title={gt`Beta`}>
+         <BoringSidebarRow />
++        <GraphViewWheelRow />
++        <GraphViewLinkStyleRow />
++        <GraphViewHubLayoutRow />
++        <GraphViewAutoGroupRow />
++        <GraphViewChimeRow />
++        <GraphViewChimeVolumeRow />
+         <ThreadGroupsRow />
+         {/* Clerk is only mounted when this build has T3 Connect. */}
+         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
+@@ -82,6 +100,204 @@ function BoringSidebarRow() {
+   );
+ }
+ 
++function GraphViewWheelRow() {
++  const searchableSetting = useSearchableSetting();
++  const [wheelMode, setWheelMode] = useGraphWheelMode();
++  const gt = useGT();
++  const labels: Record<GraphWheelMode, string> = {
++    auto: gt({ context: "scroll wheel action on the graph view" })`Auto`,
++    zoom: gt({ context: "scroll wheel action on the graph view" })`Zoom`,
++    pan: gt({ context: "scroll wheel action on the graph view" })`Pan`,
++  };
++  return (
++    <SettingsRow
++      {...searchableSetting("graph-view-wheel")}
++      devicePreference
++      description={gt`What scrolling does on the graph view. Auto zooms with a mouse wheel and pans with a trackpad. Pinch always zooms.`}
++      control={
++        <Select
++          value={wheelMode}
++          onValueChange={(mode) => {
++            if (mode !== null) setWheelMode(mode);
++          }}
++        >
++          <SelectTrigger
++            size="sm"
++            className="w-full sm:w-40"
++            aria-label={gt`Graph view scroll wheel`}
++          >
++            <SelectValue>{(mode: GraphWheelMode) => labels[mode]}</SelectValue>
++          </SelectTrigger>
++          <SelectPopup align="end" alignItemWithTrigger={false}>
++            {(["auto", "zoom", "pan"] as const).map((mode) => (
++              <SelectItem key={mode} hideIndicator value={mode}>
++                {labels[mode]}
++              </SelectItem>
++            ))}
++          </SelectPopup>
++        </Select>
++      }
++    />
++  );
++}
++
++function GraphViewLinkStyleRow() {
++  const searchableSetting = useSearchableSetting();
++  const [style, setStyle] = useGraphLinkStyle();
++  const gt = useGT();
++  const labels: Record<GraphLinkStyle, string> = {
++    classic: gt({ context: "how the graph view draws links between sessions" })`Classic`,
++    quiet: gt({ context: "how the graph view draws links between sessions" })`Quiet`,
++  };
++  return (
++    <SettingsRow
++      {...searchableSetting("graph-view-link-style")}
++      devicePreference
++      description={gt`How the graph view draws links. Classic is dotted. Quiet draws thin lines in their topics' colours that brighten while a message crosses or one of their cards is in focus.`}
++      control={
++        <Select
++          value={style}
++          onValueChange={(next) => {
++            if (next !== null) setStyle(next);
++          }}
++        >
++          <SelectTrigger
++            size="sm"
++            className="w-full sm:w-40"
++            aria-label={gt`Graph view link style`}
++          >
++            <SelectValue>{(next: GraphLinkStyle) => labels[next]}</SelectValue>
++          </SelectTrigger>
++          <SelectPopup align="end" alignItemWithTrigger={false}>
++            {(["classic", "quiet"] as const).map((next) => (
++              <SelectItem key={next} hideIndicator value={next}>
++                {labels[next]}
++              </SelectItem>
++            ))}
++          </SelectPopup>
++        </Select>
++      }
++    />
++  );
++}
++
++function GraphViewHubLayoutRow() {
++  const searchableSetting = useSearchableSetting();
++  const [layout, setLayout] = useGraphHubLayout();
++  const gt = useGT();
++  const labels: Record<GraphHubLayout, string> = {
++    orbit: gt({ context: "how the graph view lays out a hub's linked sessions" })`Orbit`,
++    lattice: gt({ context: "how the graph view lays out a hub's linked sessions" })`Lattice`,
++    grid: gt({ context: "how the graph view lays out a hub's linked sessions" })`Grid`,
++  };
++  return (
++    <SettingsRow
++      {...searchableSetting("graph-view-hub-layout")}
++      devicePreference
++      description={gt`Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again.`}
++      control={
++        <Select
++          value={layout}
++          onValueChange={(next) => {
++            if (next !== null) setLayout(next);
++          }}
++        >
++          <SelectTrigger
++            size="sm"
++            className="w-full sm:w-40"
++            aria-label={gt`Graph view hub layout`}
++          >
++            <SelectValue>{(next: GraphHubLayout) => labels[next]}</SelectValue>
++          </SelectTrigger>
++          <SelectPopup align="end" alignItemWithTrigger={false}>
++            {(["orbit", "lattice", "grid"] as const).map((next) => (
++              <SelectItem key={next} hideIndicator value={next}>
++                {labels[next]}
++              </SelectItem>
++            ))}
++          </SelectPopup>
++        </Select>
++      }
++    />
++  );
++}
++
++function GraphViewAutoGroupRow() {
++  const searchableSetting = useSearchableSetting();
++  const [autoGroup, setAutoGroup] = useGraphAutoGroup();
++  const gt = useGT();
++  return (
++    <SettingsRow
++      {...searchableSetting("graph-view-auto-group")}
++      devicePreference
++      description={gt`Put each new session on the graph view in a group with sessions that share its topic: first by its title, then by the text-generation model of a connected environment. Groups you set by hand stay as they are.`}
++      control={
++        <Switch
++          checked={autoGroup}
++          onCheckedChange={(checked) => setAutoGroup(Boolean(checked))}
++          aria-label={gt`Auto-group new sessions`}
++        />
++      }
++    />
++  );
++}
++
++function GraphViewChimeRow() {
++  const searchableSetting = useSearchableSetting();
++  const [enabled, setEnabled] = useGraphChimeEnabled();
++  const gt = useGT();
++  return (
++    <SettingsRow
++      {...searchableSetting("graph-view-needs-you-sound")}
++      devicePreference
++      description={gt`Play a soft chime when a session starts to wait for your input, an approval or a request, in any view. It stays silent while the app's own notification sound is on.`}
++      control={
++        <Switch
++          checked={enabled}
++          onCheckedChange={(checked) => setEnabled(Boolean(checked))}
++          aria-label={gt`Sound when a session needs you`}
++        />
++      }
++    />
++  );
++}
++
++function GraphViewChimeVolumeRow() {
++  const searchableSetting = useSearchableSetting();
++  const [volume, setVolume] = useGraphChimeVolume();
++  const gt = useGT();
++  const labels: Record<GraphChimeVolume, string> = {
++    quiet: gt({ context: "sound volume" })`Quiet`,
++    normal: gt({ context: "sound volume" })`Normal`,
++  };
++  return (
++    <SettingsRow
++      {...searchableSetting("graph-view-needs-you-volume")}
++      devicePreference
++      description={gt`How loud the chime is when a session needs you.`}
++      control={
++        <Select
++          value={volume}
++          onValueChange={(next) => {
++            if (next !== null) setVolume(next);
++          }}
++        >
++          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Chime volume`}>
++            <SelectValue>{(next: GraphChimeVolume) => labels[next]}</SelectValue>
++          </SelectTrigger>
++          <SelectPopup align="end" alignItemWithTrigger={false}>
++            {(["quiet", "normal"] as const).map((option) => (
++              <SelectItem key={option} hideIndicator value={option}>
++                {labels[option]}
++              </SelectItem>
++            ))}
++          </SelectPopup>
++        </Select>
++      }
++    />
++  );
++}
++
+ function ThreadGroupsRow() {
+   const searchableSetting = useSearchableSetting();
+   const settings = useScopedSettings();
+diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
+index 776e405ffc..b078aae09c 100644
+--- a/apps/web/src/components/settings/settingsSearch.ts
++++ b/apps/web/src/components/settings/settingsSearch.ts
+@@ -552,6 +552,42 @@ const SETTINGS_SEARCH_ITEMS = [
+     to: "/settings/labs",
+     searchTerms: [msg("beta folders project tree classic sidebar")],
+   },
++  {
++    id: "graph-view-wheel",
++    title: msg("Graph view scroll wheel"),
++    to: "/settings/labs",
++    searchTerms: [msg("beta graph board canvas zoom pan mouse wheel trackpad")],
++  },
++  {
++    id: "graph-view-link-style",
++    title: msg("Graph view link style"),
++    to: "/settings/labs",
++    searchTerms: [msg("beta graph board links lines edges quiet classic hairline")],
++  },
++  {
++    id: "graph-view-hub-layout",
++    title: msg("Graph view hub layout"),
++    to: "/settings/labs",
++    searchTerms: [msg("beta graph board hub orbit rings grid coordinator layout")],
++  },
++  {
++    id: "graph-view-auto-group",
++    title: msg("Auto-group new sessions"),
++    to: "/settings/labs",
++    searchTerms: [msg("beta graph board topic group cluster stack")],
++  },
++  {
++    id: "graph-view-needs-you-sound",
++    title: msg("Sound when a session needs you"),
++    to: "/settings/labs",
++    searchTerms: [msg("beta graph chime ding alert input approval request")],
++  },
++  {
++    id: "graph-view-needs-you-volume",
++    title: msg("Chime volume"),
++    to: "/settings/labs",
++    searchTerms: [msg("beta graph chime ding sound loud quiet")],
++  },
+   {
+     id: "thread-groups",
+     title: msg("Thread groups"),
+diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
+index 41d7914bb7..04adda4b24 100644
+--- a/apps/web/src/components/sidebar/SidebarChrome.tsx
++++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
+@@ -1,4 +1,13 @@
+-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
++import {
++  ArrowLeftIcon,
++  ArrowRightIcon,
++  ChartNoAxesColumnIcon,
++  ListIcon,
++  NetworkIcon,
++  SettingsIcon,
++} from "lucide-react";
++import { graphNeedsYouCount } from "../graph/graphNeedsYouCount";
++import { useGraphSignal } from "../graph/graphSignal";
+ import type { ReactNode } from "react";
+ import { T, useGT } from "gt-react";
+ import { memo } from "react";
+@@ -33,6 +42,7 @@ import {
+   SidebarTrigger,
+   useSidebarMobile,
+ } from "../ui/sidebar";
++import { Toggle, ToggleGroup } from "../ui/toggle-group";
+ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
+ import { readIssueListPreferences } from "../issue/issueListPreferences";
+ import { IssueGlyph } from "../issue/issuePresentation";
+@@ -234,6 +244,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+   const isOnUtilityPage = useLocation({
+     select: (location) => isSidebarUtilityPage(location.pathname),
+   });
++  const isOnGraph = useLocation({ select: (location) => location.pathname === "/graph" });
++  const needsYou = useGraphSignal(graphNeedsYouCount, (count) => count > 0);
+   const pullRequestsSupported = usePullRequestsSupported();
+   const issuesSupported = useIssuesSupported();
+   const [hiddenEntries] = useHiddenNavigationEntries();
+@@ -270,9 +282,19 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+     void navigateToMainApp();
+   };
+ 
++  const handleViewChange = (value: readonly string[]) => {
++    const view = value[0];
++    if (view === "graph" && !isOnGraph) {
++      closeMobileSidebar();
++      void navigate({ to: "/graph" });
++    } else if (view === "list" && isOnGraph) {
++      handleBackClick();
++    }
++  };
++
+   return (
+     <SidebarMenu className="flex-row items-center">
+-      {isOnUtilityPage ? (
++      {isOnUtilityPage && !isOnGraph ? (
+         <SidebarMenuItem className="min-w-0 flex-1">
+           <SidebarMenuButton onClick={handleBackClick}>
+             <ArrowLeftIcon />
+@@ -283,6 +305,27 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+         </SidebarMenuItem>
+       ) : (
+         <>
++          <SidebarMenuItem className="shrink-0">
++            <ToggleGroup
++              aria-label={gt`Sessions view`}
++              value={[isOnGraph ? "graph" : "list"]}
++              onValueChange={handleViewChange}
++            >
++              <Toggle aria-label={gt`List view`} value="list">
++                <ListIcon className="size-3.5" />
++              </Toggle>
++              <Toggle aria-label={gt`Graph view`} value="graph" className="relative">
++                <NetworkIcon className="size-3.5" />
++                {needsYou && !isOnGraph ? (
++                  <span
++                    aria-hidden
++                    data-graph-needs-you-dot=""
++                    className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-needs-you ring-2 ring-sidebar"
++                  />
++                ) : null}
++              </Toggle>
++            </ToggleGroup>
++          </SidebarMenuItem>
+           <SidebarUtilityItem
+             icon={<SettingsIcon />}
+             label={gt`Settings`}
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index 011cb7b120..c6a5ca865e 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -48,20 +48,14 @@ import {
+   CheckIcon,
+   CircleAlertIcon,
+   CircleCheckIcon,
+-  CircleDashedIcon,
+-  CircleDotDashedIcon,
+   ClockIcon,
+   FolderGit2Icon,
+   GitBranchIcon,
+-  MessageCircleQuestionIcon,
+   PinIcon,
+   PinOffIcon,
+-  ShieldQuestionIcon,
+   SquarePenIcon,
+   TerminalIcon,
+   Undo2Icon,
+-  UnplugIcon,
+-  UserRoundIcon,
+   XIcon,
+ } from "lucide-react";
+ import {
+@@ -84,7 +78,6 @@ import { useRightPanelStore } from "../../rightPanelStore";
+ import { useOpenPrLink } from "../../lib/openPullRequestLink";
+ import { useUiStateStore } from "../../uiStateStore";
+ import { useThreadSelectionStore } from "../../threadSelectionStore";
+-import { useNowMinute } from "../../hooks/useNowMinute";
+ import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
+ import { useSidebarLinkedIssueState } from "../../state/issues";
+ import { useEnvironmentQuery } from "../../state/query";
+@@ -94,7 +87,6 @@ import {
+   useEnvironmentScope,
+   useEnvironmentScopeDenied,
+ } from "../../state/session";
+-import { formatRelativeTime, parseTimestampDate } from "../../timestampFormat";
+ import type { SidebarThreadSummary } from "../../types";
+ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+ import { cn } from "~/lib/utils";
+@@ -163,6 +155,12 @@ import { useThreadHasUnsentDraft } from "../../composerDraftStore";
+ import { ThreadDetailsIssueRows } from "../chat/ThreadDetailsIssueRows";
+ import { IssueGlyph, issueStatePresentation } from "../issue/issuePresentation";
+ import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
++import {
++  isThreadRowWoke,
++  RelativeTimeLabel,
++  TopStatusIcon,
++  useThreadRowTopStatus,
++} from "./threadRowStatus";
+ 
+ // The fields thread rows show. Provider status pushes refresh `checkedAt`,
+ // status and auth on every provider; leaving those out keeps each
+@@ -178,12 +176,6 @@ export type SidebarProviderEntry = Pick<
+   | "acpRegistryIconUrl"
+   | "models"
+ >;
+-function compactSidebarTimeLabel(timestamp: string, nowMs: number, resolve: MessageResolver) {
+-  const parts = formatRelativeTime(timestamp, nowMs, resolve);
+-  if (parts === null) return "";
+-  return parts.suffix === null ? resolve(msg({ context: "relative time" })`now`) : parts.value;
+-}
+-
+ function PendingSyncLabel() {
+   return (
+     <SharedTooltipTrigger
+@@ -199,14 +191,57 @@ function PendingSyncLabel() {
+   );
+ }
+ 
+-// Subscribes to the minute tick itself, so only the label re-renders each
+-// minute. The minute is passed as the clock so it is the formatter's input.
+-function RelativeTimeLabel(props: { timestamp: string | null }) {
+-  const nowMinute = useNowMinute();
+-  const m = useMessages();
+-  return props.timestamp === null
+-    ? null
+-    : compactSidebarTimeLabel(props.timestamp, Date.parse(`${nowMinute}:00.000Z`), m);
++/** Marks a thread whose composer holds a draft that was never sent. */
++export function SidebarDraftIndicator({ threadId }: { threadId: string }) {
++  const gt = useGT();
++  return (
++    <SharedTooltipTrigger
++      render={
++        <span
++          role="img"
++          aria-label={gt`Unsent draft`}
++          data-testid={`sidebar-draft-indicator-${threadId}`}
++          className="inline-flex shrink-0 items-center"
++        />
++      }
++      label={
++        <>
++          <T>Unsent draft</T>
++        </>
++      }
++    >
++      <SquarePenIcon aria-hidden className={draftPenClassName} />
++    </SharedTooltipTrigger>
++  );
++}
++
++/** The count of subagents a thread is running, which a row and a board card show while it runs any. */
++export function SidebarSubagentsBadge({ count }: { count: number }) {
++  const gt = useGT();
++  if (count <= 0) return null;
++  const label = gt`${plural(
++    { count },
++    {
++      one: part`${n} subagent running`,
++      other: part`${n} subagents running`,
++    },
++  )}`;
++  return (
++    <SharedTooltipTrigger
++      render={
++        <span
++          role="img"
++          aria-label={label}
++          className="inline-flex shrink-0 items-center gap-1 text-secondary-label text-xs"
++        />
++      }
++      side="top"
++      label={label}
++    >
++      <BotIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
++      {count}
++    </SharedTooltipTrigger>
++  );
+ }
+ 
+ export function JumpHintBadge(props: { label: string }) {
+@@ -255,7 +290,7 @@ function terminalProcessLabel(count: number, resolve: MessageResolver): string {
+ // A clipped line ending in it keeps that much room past its right edge without moving its items.
+ const LINE_BADGE_ROOM_CLASS_NAME = "-mr-0.75 pr-0.75";
+ 
+-function SidebarProviderStack(props: {
++export function SidebarProviderStack(props: {
+   thread: SidebarThreadSummary;
+   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
+ }) {
+@@ -655,23 +690,6 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
+   ),
+ };
+ 
+-const TOP_STATUS_ICONS = {
+-  connection: UnplugIcon,
+-  working: CircleDashedIcon,
+-  waiting: CircleDotDashedIcon,
+-  input: MessageCircleQuestionIcon,
+-  request: UserRoundIcon,
+-  approval: ShieldQuestionIcon,
+-  failed: CircleAlertIcon,
+-  done: CircleCheckIcon,
+-  woke: AlarmClockIcon,
+-} as const;
+-
+-function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: string }) {
+-  const Icon = TOP_STATUS_ICONS[props.icon];
+-  return <Icon aria-hidden className={cn("shrink-0", props.className)} />;
+-}
+-
+ type SidebarThreadRowProps = {
+   thread: SidebarThreadSummary;
+   // "folder" is a one-line row inside a boring sidebar project folder;
+@@ -918,12 +936,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+ 
+   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
+   const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
+-  const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
+-  const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
+-  const isWoke =
+-    wokeAtDate !== null &&
+-    (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
+-    thread.settledOverride !== "settled";
++  const isWoke = isThreadRowWoke({
++    lastVisitedAt,
++    wokeAt: props.wokeAt,
++    settledOverride: thread.settledOverride,
++  });
+   const shouldRecede = shouldRecedeThreadListRow({
+     status,
+     isUnread,
+@@ -931,80 +948,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     isActive: props.isActive,
+     isSelected,
+   });
+-  const runStatus =
+-    status === "preparing" || status === "working"
+-      ? {
+-          label:
+-            status === "preparing"
+-              ? gt`Setting up`
+-              : thread.goal?.status === "active"
+-                ? gt({ context: "thread status: working on a goal" })`Goal`
+-                : gt({ context: "thread status" })`Working`,
+-          icon: "working" as const,
+-          className: "text-info-foreground",
+-        }
+-      : status === "waiting"
+-        ? {
+-            label: gt({ context: "thread status" })`Waiting`,
+-            icon: "waiting" as const,
+-            className: "text-muted-foreground",
+-          }
+-        : status === "approval"
+-          ? {
+-              label: gt({ context: "thread status: needs approval" })`Approval`,
+-              icon: "approval" as const,
+-              className: "text-warning-foreground",
+-            }
+-          : status === "input"
+-            ? {
+-                label: gt({ context: "thread status: needs user input" })`Input`,
+-                icon: "input" as const,
+-                className: "text-indigo-600 dark:text-indigo-300",
+-              }
+-            : status === "request"
+-              ? {
+-                  label: gt({ context: "thread status: guest request" })`Request`,
+-                  icon: "request" as const,
+-                  className: "text-guest-foreground",
+-                }
+-              : status === "limited"
+-                ? {
+-                    label: gt({ context: "thread status: usage limited" })`Limited`,
+-                    icon: "failed" as const,
+-                    className: "text-warning-foreground",
+-                  }
+-                : status === "failed"
+-                  ? {
+-                      label: gt({ context: "thread status" })`Failed`,
+-                      icon: "failed" as const,
+-                      className: "text-error-foreground",
+-                    }
+-                  : isWoke
+-                    ? {
+-                        label: gt({ context: "thread status: woke from snooze" })`Woke`,
+-                        icon: "woke" as const,
+-                        className: "text-warning-foreground",
+-                      }
+-                    : isUnread
+-                      ? {
+-                          label: gt({ context: "thread status" })`Done`,
+-                          icon: "done" as const,
+-                          className: "text-success-foreground",
+-                        }
+-                      : null;
+-  const topStatus =
+-    status === "connecting" || status === "reconnecting" || status === "offline"
+-      ? {
+-          label:
+-            status === "connecting"
+-              ? gt`Connecting`
+-              : status === "reconnecting"
+-                ? gt`Reconnecting`
+-                : gt`Offline`,
+-          icon: "connection" as const,
+-          className: "text-muted-foreground",
+-        }
+-      : runStatus;
++  const topStatus = useThreadRowTopStatus({
++    status,
++    isUnread,
++    isWoke,
++    goalActive: thread.goal?.status === "active",
++  });
+   const isWokeStatus = topStatus?.icon === "woke";
+ 
+   const branchMismatch = resolveLocalCheckoutBranchMismatch({
+@@ -1386,25 +1335,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+       onThreadActivate={onThreadActivate}
+     />
+   );
+-  const draftIndicator = hasUnsentDraft ? (
+-    <SharedTooltipTrigger
+-      render={
+-        <span
+-          role="img"
+-          aria-label={gt`Unsent draft`}
+-          data-testid={`sidebar-draft-indicator-${thread.id}`}
+-          className="inline-flex shrink-0 items-center"
+-        />
+-      }
+-      label={
+-        <>
+-          <T>Unsent draft</T>
+-        </>
+-      }
+-    >
+-      <SquarePenIcon aria-hidden className={draftPenClassName} />
+-    </SharedTooltipTrigger>
+-  ) : null;
++  const draftIndicator = hasUnsentDraft ? <SidebarDraftIndicator threadId={thread.id} /> : null;
+   const showPin =
+     props.isPinned && (!sortable?.isDragging || (props.dragOverPinned && props.dropVerb === null));
+   const pinIndicator = showPin ? (
+@@ -1508,30 +1439,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+   );
+   const activityTime = <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />;
+   const runningSubagents = thread.runningSubagentCount ?? 0;
+-  const subagentsLabel = gt`${plural(
+-    { count: runningSubagents },
+-    {
+-      one: part`${n} subagent running`,
+-      other: part`${n} subagents running`,
+-    },
+-  )}`;
++  // Lines fold on null items, so the badge is null, not an empty element, when none run.
+   const subagentsBadge =
+-    runningSubagents > 0 ? (
+-      <SharedTooltipTrigger
+-        render={
+-          <span
+-            role="img"
+-            aria-label={subagentsLabel}
+-            className="inline-flex shrink-0 items-center gap-1 text-secondary-label text-xs"
+-          />
+-        }
+-        side="top"
+-        label={subagentsLabel}
+-      >
+-        <BotIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+-        {runningSubagents}
+-      </SharedTooltipTrigger>
+-    ) : null;
++    runningSubagents > 0 ? <SidebarSubagentsBadge count={runningSubagents} /> : null;
+   // The status takes the time's place, wherever the layout puts the time.
+   const statusNode = pendingSync ? (
+     <PendingSyncLabel />
+diff --git a/apps/web/src/components/sidebar/mainAppLocation.ts b/apps/web/src/components/sidebar/mainAppLocation.ts
+index cac47de8e9..065bf18685 100644
+--- a/apps/web/src/components/sidebar/mainAppLocation.ts
++++ b/apps/web/src/components/sidebar/mainAppLocation.ts
+@@ -14,7 +14,8 @@ export function isSidebarUtilityPage(pathname: string) {
+     pathname.startsWith("/projects/") ||
+     pathname === "/pull-requests" ||
+     pathname === "/issues" ||
+-    pathname === "/workflows"
++    pathname === "/workflows" ||
++    pathname === "/graph"
+   );
+ }
+ 
+diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
+index 11504bc10a..396131ea36 100644
+--- a/apps/web/src/i18n/translations/de.json
++++ b/apps/web/src/i18n/translations/de.json
+@@ -23147,5 +23147,189 @@
+   "cae9a2562d292fb2": "Wird entfernt, wenn du dich von T3 Connect abmeldest oder das Konto wechselst.",
+   "d26940b4c84bc412": "Direkte Kopplung fehlgeschlagen",
+   "cf60d69dc03bf548": "Diese Route wurde während der Kopplung geändert oder entfernt.",
+-  "7fb949a3145125c8": "Wird gekoppelt…"
++  "7fb949a3145125c8": "Wird gekoppelt…",
++  "9373d6b15580e370": "Open graph view",
++  "d63b37238b4c9ead": "Board overview",
++  "2fe00e341924b384": "Reset zoom to 100%",
++  "4a7eafd4c2305023": "Tidy (T); Shift-click also unpins pinned cards",
++  "fe7fae816ab85d4a": ["Tidied ", ["moved"], " · kept ", ["keptPinned"], " pinned"],
++  "50b817840615a5bd": ["Tidied ", ["moved"]],
++  "f56175a9b8bbea7a": ["Nothing to tidy · ", ["keptPinned"], " pinned; Shift+T unpins them"],
++  "bd7d571288ab923e": "Nothing to tidy",
++  "068a1011c54da3ca": "Pinned in place. Press P or use the menu to unpin.",
++  "c39800e7c51b08b7": "Graph view breadcrumb",
++  "240d82e8fee63cc9": "Graph",
++  "8511e992f1dc13e9": "No live sessions",
++  "d01fa0e99314386e": "Pinned, active and working threads appear here as cards.",
++  "f09561046cede33d": "Graph View: Open",
++  "3e0ca71b8f943699": "Zoom",
++  "981938774208dc21": "Pan",
++  "ee5d2178d72ab071": "Graph view scroll wheel",
++  "c4e08d6d1b3cdc3c": "beta graph board canvas zoom pan mouse wheel trackpad",
++  "8621504b403032ee": "Sessions view",
++  "15f5f03f58a86ce7": "List view",
++  "d9a3af81c5423d1c": "Graph view",
++  "6547dc5ee01a1fb5": "Violet",
++  "a9b839232280f087": "Orange",
++  "4161f205b26b786a": "Green",
++  "59743642dce7525d": "Sky",
++  "505bf6aafcc8045c": "Pink",
++  "ac354fdbab95ca12": "Yellow",
++  "80a9bc509baace42": "Blue",
++  "f0e643880bd5ec6a": "Teal",
++  "d98b581ca1a31c75": "Red",
++  "7c840a561bfdb610": "Lime",
++  "c2cb29128044e0d2": "New group",
++  "11ef0d3fd48cd663": "Group selection",
++  "f871bbe3acab5bf4": "Ungroup",
++  "c83302e59dd9c71f": "Settle",
++  "8193bb7925cb9c49": "Unpin position",
++  "30e8d546db983909": "Pin position",
++  "601f7cb67378b610": "Change colour",
++  "4b4347a583a51a97": "Needs you",
++  "54182e3ac0810b4a": "Groups",
++  "f1f55521bea76543": "Board",
++  "7c38362c1049cfc8": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session needs you"],
++        "other": [["count"], " sessions need you"]
++      }
++    ]
++  ],
++  "0f8bf9c96f5dc5c4": [["count"], " active"],
++  "536f22b18be19223": [["count"], " need you"],
++  "7c8917d2c83215d7": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " group"],
++        "other": [["count"], " groups"]
++      }
++    ]
++  ],
++  "d71a89aaece40f6c": "Put each new session on the graph view in a group with sessions that share its topic: first by its title, then by the text-generation model of a connected environment. Groups you set by hand stay as they are.",
++  "8587a01630abde31": "Auto-group new sessions",
++  "6e0f44a87b6ae219": "beta graph board topic group cluster stack",
++  "96009929dc056d4f": "Auto",
++  "14cffe93cf9dcf3b": "What scrolling does on the graph view. Auto zooms with a mouse wheel and pans with a trackpad. Pinch always zooms.",
++  "99c3f6ce6d432f3c": "Regroup with model",
++  "7e3865d3a9dc02a2": "Categorising",
++  "49a3108d60b17635": "Grouping…",
++  "98d8ccfc3090b082": "Model grouping failed: the request did not go through",
++  "5d990c13f4dbf491": "Model grouping failed: the answer could not be read",
++  "3d002df97397178b": [
++    "Grouped by model: ",
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session moved or renamed"],
++        "other": [["count"], " sessions moved or renamed"]
++      }
++    ]
++  ],
++  "7316e487b69f764b": "Close window",
++  "30caa4d6c6d72ca4": "This thread is on an environment this app is not connected to.",
++  "40dddeb2411bd595": "Pointer: drag on the board selects (V)",
++  "a18c83a541b3a1ed": "Hand: drag on the board pans (H)",
++  "48edbcadf9aea1ec": "Board controls (?)",
++  "b9d7f76033e263b8": "Search the board (/)",
++  "fe77313272279594": "Search the board",
++  "6e877b0f8c1cf78e": "Ungrouped",
++  "32e266aeb09259af": [["count"], " linked"],
++  "f65ff0078152b632": "Board controls",
++  "6ba763f7d6164d4f": "Keyboard",
++  "d317f55c5ba28ede": "Mouse and trackpad",
++  "3d4100a88648be13": [["count"], " selected"],
++  "5873b9ad7dd0c649": "Group",
++  "e65c479625a89d8d": "Ungroup",
++  "cdc61fc925e62c34": "Group the selection",
++  "2f087e4a8399a9b4": "Ungroup the selection",
++  "80b91abe32e46507": "Clear the selection",
++  "dd32ac87511a8be4": "Pointer: drag on the board selects",
++  "929c253d3b278914": "Hand: drag on the board pans",
++  "57dab67186a3ad46": "Show these controls",
++  "1dbd12f5b3235848": "Click a card",
++  "3a61d3e4c884259e": "Open its session's window",
++  "78debb25a001812f": "Ctrl- or Cmd-click a card",
++  "d7a9e82df29ac24f": "Open it in the full view",
++  "66446fae6ad92b6d": "Shift-click a card",
++  "1ad6629876691601": "Add it to the selection",
++  "22d3222410519920": "Drag a card onto a card or stack",
++  "0f666744e1a0a5dc": "Group them",
++  "b4fc125db14974cc": "Drag a stack's name or front card",
++  "ae41ab54dc918421": "Move the whole stack",
++  "04dadc62f47b16f9": "Drag on the board",
++  "d9258133bc64fa77": "Select with the pointer, pan with the hand",
++  "f6c3512ea8c9e909": "Space and drag",
++  "b97a61f1ad6faa16": "Pan with either tool",
++  "137ea9d327ecbba7": "Mouse wheel",
++  "19712bf41deca2f4": "Zoom, or pan as set in Labs",
++  "545b5d755962af70": "Two-finger scroll",
++  "986c5cb23b632ee0": "Pan",
++  "155887e3cf42e5fa": "Pinch",
++  "26c2b3f1a0eb84d8": "Zoom",
++  "2317620fc46fbcdf": "Double-click a stack's name",
++  "0bb979c1ec9e8edd": "Rename the topic",
++  "a058403fb19a6312": "Open in full view",
++  "297378ea6a2a9149": "Press E or Enter to open the session's window. Press Tab for the next card.",
++  "a539068cd5a64974": "Fit all sessions (Space)",
++  "e76e87dfccd34b7c": "Board options",
++  "8ec89e07e8acbd8a": "Show topic labels",
++  "265c463f79501b1e": "Session name",
++  "d3099bdf8cc03611": "Restore window",
++  "81d8530121a8304a": "Maximize window",
++  "17ed5227835faf2e": "Pan the board; hold Shift to pan faster",
++  "c437594040a7bd13": "Tap to fit all sessions; hold and drag to pan",
++  "52c2da596e634424": "Select the session nearest the centre, then the next outward",
++  "006269bf6e4b0df3": "Select the previous session, back toward the centre",
++  "49e7d85aa1099621": "Open the selected session's window",
++  "6f8d7abafc59dca4": "Open the selected session in the full view",
++  "30f8742bd9c96032": "Put the front window back into its card",
++  "8d9ef42640a15f34": "Fill the board with the front window, or restore it",
++  "dfc0557599854ede": "Rename the selected session or topic",
++  "392f1fd2f85d6d15": "Go to the next session that needs you",
++  "811b7bbda79fad72": "Go to the previous session that needs you",
++  "b51f28511eb41348": "Zoom to the selection",
++  "6fd3ba01b534cb5f": "Tidy, keeping pinned cards; with Shift, unpin and tidy them too",
++  "2bd93cc71ec59cea": "Pin the selection where it is, or unpin it",
++  "4230b86b4c7ad7d0": "Show or hide topic labels",
++  "ec9e5fe3ea3baeca": "Undo a board edit",
++  "9418cb461d3a9652": "Redo a board edit",
++  "38a4d0c36d05f103": "Select every card",
++  "01098db4169b685e": "Move the selection; hold Shift to move further",
++  "2030c568066d1497": "Board overview (M)",
++  "86ad757d8459746d": "Keep the board overview shown, or only when nothing is in view",
++  "0eff1fbe6f6a3232": [["count"], " more need you"],
++  "ab3eb29c2afd79f9": "Needs input",
++  "0217faf8adeba852": "Request",
++  "19c624b0cac87057": "Next session that needs you",
++  "cf52d6991422a460": "Play a soft chime when a session starts to wait for your input, an approval or a request, in any view. It stays silent while the app's own notification sound is on.",
++  "c65d6f2d2e96a845": "Sound when a session needs you",
++  "16f405dde7ccc0a1": "Quiet",
++  "294897d168ec16d8": "Normal",
++  "1424b3916b6fd99b": "How loud the chime is when a session needs you.",
++  "ac4b1011702b3d9c": "Chime volume",
++  "b7d82557b8ced9f5": "beta graph chime ding alert input approval request",
++  "35e0f540f311fe67": "beta graph chime ding sound loud quiet",
++  "f434f83ffb5dedc5": "On demand",
++  "4de15d5e63a78809": "None",
++  "431f059abb0c7ae8": ["Links shown: ", ["mode"], " (L)"],
++  "8d7e75e9c21047f8": "Show links always, only on activity or focus, or never",
++  "229d9549cdfd23d8": "Classic",
++  "5c63aecb1947677a": "Quiet",
++  "4e275259e609377f": "Graph view link style",
++  "506a64c4a2a2f840": "Grid",
++  "ecd8b79bac43e58d": "Graph view hub layout",
++  "453d205b406a2f2b": "beta graph board links lines edges quiet classic hairline",
++  "d442d37409c0a1df": "beta graph board hub orbit rings grid coordinator layout",
++  "ee7c655081f5748c": "Auto",
++  "7f0bedb33ce73f98": "How the graph view draws links. Classic is dotted. Quiet draws thin lines in their topics' colours that brighten while a message crosses or one of their cards is in focus.",
++  "16e7de7f42d7627f": "Orbit",
++  "9f631faf332fd047": "Lattice",
++  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
+ }
+diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
+index 6d1d0a7b59..8136f69231 100644
+--- a/apps/web/src/i18n/translations/en.json
++++ b/apps/web/src/i18n/translations/en.json
+@@ -22786,5 +22786,189 @@
+   "cae9a2562d292fb2": "Removed when you sign out of T3 Connect or switch accounts.",
+   "d26940b4c84bc412": "Could not pair directly",
+   "cf60d69dc03bf548": "This route changed or was removed while pairing.",
+-  "7fb949a3145125c8": "Pairing…"
++  "7fb949a3145125c8": "Pairing…",
++  "9373d6b15580e370": "Open graph view",
++  "d63b37238b4c9ead": "Board overview",
++  "2fe00e341924b384": "Reset zoom to 100%",
++  "4a7eafd4c2305023": "Tidy (T); Shift-click also unpins pinned cards",
++  "fe7fae816ab85d4a": ["Tidied ", ["moved"], " · kept ", ["keptPinned"], " pinned"],
++  "50b817840615a5bd": ["Tidied ", ["moved"]],
++  "f56175a9b8bbea7a": ["Nothing to tidy · ", ["keptPinned"], " pinned; Shift+T unpins them"],
++  "bd7d571288ab923e": "Nothing to tidy",
++  "068a1011c54da3ca": "Pinned in place. Press P or use the menu to unpin.",
++  "c39800e7c51b08b7": "Graph view breadcrumb",
++  "240d82e8fee63cc9": "Graph",
++  "8511e992f1dc13e9": "No live sessions",
++  "d01fa0e99314386e": "Pinned, active and working threads appear here as cards.",
++  "f09561046cede33d": "Graph View: Open",
++  "3e0ca71b8f943699": "Zoom",
++  "981938774208dc21": "Pan",
++  "ee5d2178d72ab071": "Graph view scroll wheel",
++  "c4e08d6d1b3cdc3c": "beta graph board canvas zoom pan mouse wheel trackpad",
++  "8621504b403032ee": "Sessions view",
++  "15f5f03f58a86ce7": "List view",
++  "d9a3af81c5423d1c": "Graph view",
++  "6547dc5ee01a1fb5": "Violet",
++  "a9b839232280f087": "Orange",
++  "4161f205b26b786a": "Green",
++  "59743642dce7525d": "Sky",
++  "505bf6aafcc8045c": "Pink",
++  "ac354fdbab95ca12": "Yellow",
++  "80a9bc509baace42": "Blue",
++  "f0e643880bd5ec6a": "Teal",
++  "d98b581ca1a31c75": "Red",
++  "7c840a561bfdb610": "Lime",
++  "c2cb29128044e0d2": "New group",
++  "11ef0d3fd48cd663": "Group selection",
++  "f871bbe3acab5bf4": "Ungroup",
++  "c83302e59dd9c71f": "Settle",
++  "8193bb7925cb9c49": "Unpin position",
++  "30e8d546db983909": "Pin position",
++  "601f7cb67378b610": "Change colour",
++  "4b4347a583a51a97": "Needs you",
++  "54182e3ac0810b4a": "Groups",
++  "f1f55521bea76543": "Board",
++  "7c38362c1049cfc8": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session needs you"],
++        "other": [["count"], " sessions need you"]
++      }
++    ]
++  ],
++  "0f8bf9c96f5dc5c4": [["count"], " active"],
++  "536f22b18be19223": [["count"], " need you"],
++  "7c8917d2c83215d7": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " group"],
++        "other": [["count"], " groups"]
++      }
++    ]
++  ],
++  "d71a89aaece40f6c": "Put each new session on the graph view in a group with sessions that share its topic: first by its title, then by the text-generation model of a connected environment. Groups you set by hand stay as they are.",
++  "8587a01630abde31": "Auto-group new sessions",
++  "6e0f44a87b6ae219": "beta graph board topic group cluster stack",
++  "96009929dc056d4f": "Auto",
++  "14cffe93cf9dcf3b": "What scrolling does on the graph view. Auto zooms with a mouse wheel and pans with a trackpad. Pinch always zooms.",
++  "99c3f6ce6d432f3c": "Regroup with model",
++  "7e3865d3a9dc02a2": "Categorising",
++  "49a3108d60b17635": "Grouping…",
++  "98d8ccfc3090b082": "Model grouping failed: the request did not go through",
++  "5d990c13f4dbf491": "Model grouping failed: the answer could not be read",
++  "3d002df97397178b": [
++    "Grouped by model: ",
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session moved or renamed"],
++        "other": [["count"], " sessions moved or renamed"]
++      }
++    ]
++  ],
++  "7316e487b69f764b": "Close window",
++  "30caa4d6c6d72ca4": "This thread is on an environment this app is not connected to.",
++  "40dddeb2411bd595": "Pointer: drag on the board selects (V)",
++  "a18c83a541b3a1ed": "Hand: drag on the board pans (H)",
++  "48edbcadf9aea1ec": "Board controls (?)",
++  "b9d7f76033e263b8": "Search the board (/)",
++  "fe77313272279594": "Search the board",
++  "6e877b0f8c1cf78e": "Ungrouped",
++  "32e266aeb09259af": [["count"], " linked"],
++  "f65ff0078152b632": "Board controls",
++  "6ba763f7d6164d4f": "Keyboard",
++  "d317f55c5ba28ede": "Mouse and trackpad",
++  "3d4100a88648be13": [["count"], " selected"],
++  "5873b9ad7dd0c649": "Group",
++  "e65c479625a89d8d": "Ungroup",
++  "cdc61fc925e62c34": "Group the selection",
++  "2f087e4a8399a9b4": "Ungroup the selection",
++  "80b91abe32e46507": "Clear the selection",
++  "dd32ac87511a8be4": "Pointer: drag on the board selects",
++  "929c253d3b278914": "Hand: drag on the board pans",
++  "57dab67186a3ad46": "Show these controls",
++  "1dbd12f5b3235848": "Click a card",
++  "3a61d3e4c884259e": "Open its session's window",
++  "78debb25a001812f": "Ctrl- or Cmd-click a card",
++  "d7a9e82df29ac24f": "Open it in the full view",
++  "66446fae6ad92b6d": "Shift-click a card",
++  "1ad6629876691601": "Add it to the selection",
++  "22d3222410519920": "Drag a card onto a card or stack",
++  "0f666744e1a0a5dc": "Group them",
++  "b4fc125db14974cc": "Drag a stack's name or front card",
++  "ae41ab54dc918421": "Move the whole stack",
++  "04dadc62f47b16f9": "Drag on the board",
++  "d9258133bc64fa77": "Select with the pointer, pan with the hand",
++  "f6c3512ea8c9e909": "Space and drag",
++  "b97a61f1ad6faa16": "Pan with either tool",
++  "137ea9d327ecbba7": "Mouse wheel",
++  "19712bf41deca2f4": "Zoom, or pan as set in Labs",
++  "545b5d755962af70": "Two-finger scroll",
++  "986c5cb23b632ee0": "Pan",
++  "155887e3cf42e5fa": "Pinch",
++  "26c2b3f1a0eb84d8": "Zoom",
++  "2317620fc46fbcdf": "Double-click a stack's name",
++  "0bb979c1ec9e8edd": "Rename the topic",
++  "a058403fb19a6312": "Open in full view",
++  "297378ea6a2a9149": "Press E or Enter to open the session's window. Press Tab for the next card.",
++  "a539068cd5a64974": "Fit all sessions (Space)",
++  "e76e87dfccd34b7c": "Board options",
++  "8ec89e07e8acbd8a": "Show topic labels",
++  "265c463f79501b1e": "Session name",
++  "d3099bdf8cc03611": "Restore window",
++  "81d8530121a8304a": "Maximize window",
++  "17ed5227835faf2e": "Pan the board; hold Shift to pan faster",
++  "c437594040a7bd13": "Tap to fit all sessions; hold and drag to pan",
++  "52c2da596e634424": "Select the session nearest the centre, then the next outward",
++  "006269bf6e4b0df3": "Select the previous session, back toward the centre",
++  "49e7d85aa1099621": "Open the selected session's window",
++  "6f8d7abafc59dca4": "Open the selected session in the full view",
++  "30f8742bd9c96032": "Put the front window back into its card",
++  "8d9ef42640a15f34": "Fill the board with the front window, or restore it",
++  "dfc0557599854ede": "Rename the selected session or topic",
++  "392f1fd2f85d6d15": "Go to the next session that needs you",
++  "811b7bbda79fad72": "Go to the previous session that needs you",
++  "b51f28511eb41348": "Zoom to the selection",
++  "6fd3ba01b534cb5f": "Tidy, keeping pinned cards; with Shift, unpin and tidy them too",
++  "2bd93cc71ec59cea": "Pin the selection where it is, or unpin it",
++  "4230b86b4c7ad7d0": "Show or hide topic labels",
++  "ec9e5fe3ea3baeca": "Undo a board edit",
++  "9418cb461d3a9652": "Redo a board edit",
++  "38a4d0c36d05f103": "Select every card",
++  "01098db4169b685e": "Move the selection; hold Shift to move further",
++  "2030c568066d1497": "Board overview (M)",
++  "86ad757d8459746d": "Keep the board overview shown, or only when nothing is in view",
++  "0eff1fbe6f6a3232": [["count"], " more need you"],
++  "ab3eb29c2afd79f9": "Needs input",
++  "0217faf8adeba852": "Request",
++  "19c624b0cac87057": "Next session that needs you",
++  "cf52d6991422a460": "Play a soft chime when a session starts to wait for your input, an approval or a request, in any view. It stays silent while the app's own notification sound is on.",
++  "c65d6f2d2e96a845": "Sound when a session needs you",
++  "16f405dde7ccc0a1": "Quiet",
++  "294897d168ec16d8": "Normal",
++  "1424b3916b6fd99b": "How loud the chime is when a session needs you.",
++  "ac4b1011702b3d9c": "Chime volume",
++  "b7d82557b8ced9f5": "beta graph chime ding alert input approval request",
++  "35e0f540f311fe67": "beta graph chime ding sound loud quiet",
++  "f434f83ffb5dedc5": "On demand",
++  "4de15d5e63a78809": "None",
++  "431f059abb0c7ae8": ["Links shown: ", ["mode"], " (L)"],
++  "8d7e75e9c21047f8": "Show links always, only on activity or focus, or never",
++  "229d9549cdfd23d8": "Classic",
++  "5c63aecb1947677a": "Quiet",
++  "4e275259e609377f": "Graph view link style",
++  "506a64c4a2a2f840": "Grid",
++  "ecd8b79bac43e58d": "Graph view hub layout",
++  "453d205b406a2f2b": "beta graph board links lines edges quiet classic hairline",
++  "d442d37409c0a1df": "beta graph board hub orbit rings grid coordinator layout",
++  "ee7c655081f5748c": "Auto",
++  "7f0bedb33ce73f98": "How the graph view draws links. Classic is dotted. Quiet draws thin lines in their topics' colours that brighten while a message crosses or one of their cards is in focus.",
++  "16e7de7f42d7627f": "Orbit",
++  "9f631faf332fd047": "Lattice",
++  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
+ }
+diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
+index a6061fabf9..9f0cc9910f 100644
+--- a/apps/web/src/i18n/translations/es.json
++++ b/apps/web/src/i18n/translations/es.json
+@@ -23072,5 +23072,189 @@
+   "cae9a2562d292fb2": "Se elimina cuando cierras sesión en T3 Connect o cambias de cuenta.",
+   "d26940b4c84bc412": "No se pudo emparejar directamente",
+   "cf60d69dc03bf548": "Esta ruta se modificó o se eliminó durante el emparejamiento.",
+-  "7fb949a3145125c8": "Emparejando…"
++  "7fb949a3145125c8": "Emparejando…",
++  "9373d6b15580e370": "Open graph view",
++  "d63b37238b4c9ead": "Board overview",
++  "2fe00e341924b384": "Reset zoom to 100%",
++  "4a7eafd4c2305023": "Tidy (T); Shift-click also unpins pinned cards",
++  "fe7fae816ab85d4a": ["Tidied ", ["moved"], " · kept ", ["keptPinned"], " pinned"],
++  "50b817840615a5bd": ["Tidied ", ["moved"]],
++  "f56175a9b8bbea7a": ["Nothing to tidy · ", ["keptPinned"], " pinned; Shift+T unpins them"],
++  "bd7d571288ab923e": "Nothing to tidy",
++  "068a1011c54da3ca": "Pinned in place. Press P or use the menu to unpin.",
++  "c39800e7c51b08b7": "Graph view breadcrumb",
++  "240d82e8fee63cc9": "Graph",
++  "8511e992f1dc13e9": "No live sessions",
++  "d01fa0e99314386e": "Pinned, active and working threads appear here as cards.",
++  "f09561046cede33d": "Graph View: Open",
++  "3e0ca71b8f943699": "Zoom",
++  "981938774208dc21": "Pan",
++  "ee5d2178d72ab071": "Graph view scroll wheel",
++  "c4e08d6d1b3cdc3c": "beta graph board canvas zoom pan mouse wheel trackpad",
++  "8621504b403032ee": "Sessions view",
++  "15f5f03f58a86ce7": "List view",
++  "d9a3af81c5423d1c": "Graph view",
++  "6547dc5ee01a1fb5": "Violet",
++  "a9b839232280f087": "Orange",
++  "4161f205b26b786a": "Green",
++  "59743642dce7525d": "Sky",
++  "505bf6aafcc8045c": "Pink",
++  "ac354fdbab95ca12": "Yellow",
++  "80a9bc509baace42": "Blue",
++  "f0e643880bd5ec6a": "Teal",
++  "d98b581ca1a31c75": "Red",
++  "7c840a561bfdb610": "Lime",
++  "c2cb29128044e0d2": "New group",
++  "11ef0d3fd48cd663": "Group selection",
++  "f871bbe3acab5bf4": "Ungroup",
++  "c83302e59dd9c71f": "Settle",
++  "8193bb7925cb9c49": "Unpin position",
++  "30e8d546db983909": "Pin position",
++  "601f7cb67378b610": "Change colour",
++  "4b4347a583a51a97": "Needs you",
++  "54182e3ac0810b4a": "Groups",
++  "f1f55521bea76543": "Board",
++  "7c38362c1049cfc8": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session needs you"],
++        "other": [["count"], " sessions need you"]
++      }
++    ]
++  ],
++  "0f8bf9c96f5dc5c4": [["count"], " active"],
++  "536f22b18be19223": [["count"], " need you"],
++  "7c8917d2c83215d7": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " group"],
++        "other": [["count"], " groups"]
++      }
++    ]
++  ],
++  "d71a89aaece40f6c": "Put each new session on the graph view in a group with sessions that share its topic: first by its title, then by the text-generation model of a connected environment. Groups you set by hand stay as they are.",
++  "8587a01630abde31": "Auto-group new sessions",
++  "6e0f44a87b6ae219": "beta graph board topic group cluster stack",
++  "96009929dc056d4f": "Auto",
++  "14cffe93cf9dcf3b": "What scrolling does on the graph view. Auto zooms with a mouse wheel and pans with a trackpad. Pinch always zooms.",
++  "99c3f6ce6d432f3c": "Regroup with model",
++  "7e3865d3a9dc02a2": "Categorising",
++  "49a3108d60b17635": "Grouping…",
++  "98d8ccfc3090b082": "Model grouping failed: the request did not go through",
++  "5d990c13f4dbf491": "Model grouping failed: the answer could not be read",
++  "3d002df97397178b": [
++    "Grouped by model: ",
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session moved or renamed"],
++        "other": [["count"], " sessions moved or renamed"]
++      }
++    ]
++  ],
++  "7316e487b69f764b": "Close window",
++  "30caa4d6c6d72ca4": "This thread is on an environment this app is not connected to.",
++  "40dddeb2411bd595": "Pointer: drag on the board selects (V)",
++  "a18c83a541b3a1ed": "Hand: drag on the board pans (H)",
++  "48edbcadf9aea1ec": "Board controls (?)",
++  "b9d7f76033e263b8": "Search the board (/)",
++  "fe77313272279594": "Search the board",
++  "6e877b0f8c1cf78e": "Ungrouped",
++  "32e266aeb09259af": [["count"], " linked"],
++  "f65ff0078152b632": "Board controls",
++  "6ba763f7d6164d4f": "Keyboard",
++  "d317f55c5ba28ede": "Mouse and trackpad",
++  "3d4100a88648be13": [["count"], " selected"],
++  "5873b9ad7dd0c649": "Group",
++  "e65c479625a89d8d": "Ungroup",
++  "cdc61fc925e62c34": "Group the selection",
++  "2f087e4a8399a9b4": "Ungroup the selection",
++  "80b91abe32e46507": "Clear the selection",
++  "dd32ac87511a8be4": "Pointer: drag on the board selects",
++  "929c253d3b278914": "Hand: drag on the board pans",
++  "57dab67186a3ad46": "Show these controls",
++  "1dbd12f5b3235848": "Click a card",
++  "3a61d3e4c884259e": "Open its session's window",
++  "78debb25a001812f": "Ctrl- or Cmd-click a card",
++  "d7a9e82df29ac24f": "Open it in the full view",
++  "66446fae6ad92b6d": "Shift-click a card",
++  "1ad6629876691601": "Add it to the selection",
++  "22d3222410519920": "Drag a card onto a card or stack",
++  "0f666744e1a0a5dc": "Group them",
++  "b4fc125db14974cc": "Drag a stack's name or front card",
++  "ae41ab54dc918421": "Move the whole stack",
++  "04dadc62f47b16f9": "Drag on the board",
++  "d9258133bc64fa77": "Select with the pointer, pan with the hand",
++  "f6c3512ea8c9e909": "Space and drag",
++  "b97a61f1ad6faa16": "Pan with either tool",
++  "137ea9d327ecbba7": "Mouse wheel",
++  "19712bf41deca2f4": "Zoom, or pan as set in Labs",
++  "545b5d755962af70": "Two-finger scroll",
++  "986c5cb23b632ee0": "Pan",
++  "155887e3cf42e5fa": "Pinch",
++  "26c2b3f1a0eb84d8": "Zoom",
++  "2317620fc46fbcdf": "Double-click a stack's name",
++  "0bb979c1ec9e8edd": "Rename the topic",
++  "a058403fb19a6312": "Open in full view",
++  "297378ea6a2a9149": "Press E or Enter to open the session's window. Press Tab for the next card.",
++  "a539068cd5a64974": "Fit all sessions (Space)",
++  "e76e87dfccd34b7c": "Board options",
++  "8ec89e07e8acbd8a": "Show topic labels",
++  "265c463f79501b1e": "Session name",
++  "d3099bdf8cc03611": "Restore window",
++  "81d8530121a8304a": "Maximize window",
++  "17ed5227835faf2e": "Pan the board; hold Shift to pan faster",
++  "c437594040a7bd13": "Tap to fit all sessions; hold and drag to pan",
++  "52c2da596e634424": "Select the session nearest the centre, then the next outward",
++  "006269bf6e4b0df3": "Select the previous session, back toward the centre",
++  "49e7d85aa1099621": "Open the selected session's window",
++  "6f8d7abafc59dca4": "Open the selected session in the full view",
++  "30f8742bd9c96032": "Put the front window back into its card",
++  "8d9ef42640a15f34": "Fill the board with the front window, or restore it",
++  "dfc0557599854ede": "Rename the selected session or topic",
++  "392f1fd2f85d6d15": "Go to the next session that needs you",
++  "811b7bbda79fad72": "Go to the previous session that needs you",
++  "b51f28511eb41348": "Zoom to the selection",
++  "6fd3ba01b534cb5f": "Tidy, keeping pinned cards; with Shift, unpin and tidy them too",
++  "2bd93cc71ec59cea": "Pin the selection where it is, or unpin it",
++  "4230b86b4c7ad7d0": "Show or hide topic labels",
++  "ec9e5fe3ea3baeca": "Undo a board edit",
++  "9418cb461d3a9652": "Redo a board edit",
++  "38a4d0c36d05f103": "Select every card",
++  "01098db4169b685e": "Move the selection; hold Shift to move further",
++  "2030c568066d1497": "Board overview (M)",
++  "86ad757d8459746d": "Keep the board overview shown, or only when nothing is in view",
++  "0eff1fbe6f6a3232": [["count"], " more need you"],
++  "ab3eb29c2afd79f9": "Needs input",
++  "0217faf8adeba852": "Request",
++  "19c624b0cac87057": "Next session that needs you",
++  "cf52d6991422a460": "Play a soft chime when a session starts to wait for your input, an approval or a request, in any view. It stays silent while the app's own notification sound is on.",
++  "c65d6f2d2e96a845": "Sound when a session needs you",
++  "16f405dde7ccc0a1": "Quiet",
++  "294897d168ec16d8": "Normal",
++  "1424b3916b6fd99b": "How loud the chime is when a session needs you.",
++  "ac4b1011702b3d9c": "Chime volume",
++  "b7d82557b8ced9f5": "beta graph chime ding alert input approval request",
++  "35e0f540f311fe67": "beta graph chime ding sound loud quiet",
++  "f434f83ffb5dedc5": "On demand",
++  "4de15d5e63a78809": "None",
++  "431f059abb0c7ae8": ["Links shown: ", ["mode"], " (L)"],
++  "8d7e75e9c21047f8": "Show links always, only on activity or focus, or never",
++  "229d9549cdfd23d8": "Classic",
++  "5c63aecb1947677a": "Quiet",
++  "4e275259e609377f": "Graph view link style",
++  "506a64c4a2a2f840": "Grid",
++  "ecd8b79bac43e58d": "Graph view hub layout",
++  "453d205b406a2f2b": "beta graph board links lines edges quiet classic hairline",
++  "d442d37409c0a1df": "beta graph board hub orbit rings grid coordinator layout",
++  "ee7c655081f5748c": "Auto",
++  "7f0bedb33ce73f98": "How the graph view draws links. Classic is dotted. Quiet draws thin lines in their topics' colours that brighten while a message crosses or one of their cards is in focus.",
++  "16e7de7f42d7627f": "Orbit",
++  "9f631faf332fd047": "Lattice",
++  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
+ }
+diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
+index cc2d07e698..66679d99c0 100644
+--- a/apps/web/src/i18n/translations/fr.json
++++ b/apps/web/src/i18n/translations/fr.json
+@@ -23183,5 +23183,189 @@
+   "cae9a2562d292fb2": "Supprimé lorsque vous vous déconnectez de T3 Connect ou changez de compte.",
+   "d26940b4c84bc412": "Impossible d’associer directement",
+   "cf60d69dc03bf548": "Cette route a été modifiée ou supprimée pendant l’association.",
+-  "7fb949a3145125c8": "Association…"
++  "7fb949a3145125c8": "Association…",
++  "9373d6b15580e370": "Open graph view",
++  "d63b37238b4c9ead": "Board overview",
++  "2fe00e341924b384": "Reset zoom to 100%",
++  "4a7eafd4c2305023": "Tidy (T); Shift-click also unpins pinned cards",
++  "fe7fae816ab85d4a": ["Tidied ", ["moved"], " · kept ", ["keptPinned"], " pinned"],
++  "50b817840615a5bd": ["Tidied ", ["moved"]],
++  "f56175a9b8bbea7a": ["Nothing to tidy · ", ["keptPinned"], " pinned; Shift+T unpins them"],
++  "bd7d571288ab923e": "Nothing to tidy",
++  "068a1011c54da3ca": "Pinned in place. Press P or use the menu to unpin.",
++  "c39800e7c51b08b7": "Graph view breadcrumb",
++  "240d82e8fee63cc9": "Graph",
++  "8511e992f1dc13e9": "No live sessions",
++  "d01fa0e99314386e": "Pinned, active and working threads appear here as cards.",
++  "f09561046cede33d": "Graph View: Open",
++  "3e0ca71b8f943699": "Zoom",
++  "981938774208dc21": "Pan",
++  "ee5d2178d72ab071": "Graph view scroll wheel",
++  "c4e08d6d1b3cdc3c": "beta graph board canvas zoom pan mouse wheel trackpad",
++  "8621504b403032ee": "Sessions view",
++  "15f5f03f58a86ce7": "List view",
++  "d9a3af81c5423d1c": "Graph view",
++  "6547dc5ee01a1fb5": "Violet",
++  "a9b839232280f087": "Orange",
++  "4161f205b26b786a": "Green",
++  "59743642dce7525d": "Sky",
++  "505bf6aafcc8045c": "Pink",
++  "ac354fdbab95ca12": "Yellow",
++  "80a9bc509baace42": "Blue",
++  "f0e643880bd5ec6a": "Teal",
++  "d98b581ca1a31c75": "Red",
++  "7c840a561bfdb610": "Lime",
++  "c2cb29128044e0d2": "New group",
++  "11ef0d3fd48cd663": "Group selection",
++  "f871bbe3acab5bf4": "Ungroup",
++  "c83302e59dd9c71f": "Settle",
++  "8193bb7925cb9c49": "Unpin position",
++  "30e8d546db983909": "Pin position",
++  "601f7cb67378b610": "Change colour",
++  "4b4347a583a51a97": "Needs you",
++  "54182e3ac0810b4a": "Groups",
++  "f1f55521bea76543": "Board",
++  "7c38362c1049cfc8": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session needs you"],
++        "other": [["count"], " sessions need you"]
++      }
++    ]
++  ],
++  "0f8bf9c96f5dc5c4": [["count"], " active"],
++  "536f22b18be19223": [["count"], " need you"],
++  "7c8917d2c83215d7": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " group"],
++        "other": [["count"], " groups"]
++      }
++    ]
++  ],
++  "d71a89aaece40f6c": "Put each new session on the graph view in a group with sessions that share its topic: first by its title, then by the text-generation model of a connected environment. Groups you set by hand stay as they are.",
++  "8587a01630abde31": "Auto-group new sessions",
++  "6e0f44a87b6ae219": "beta graph board topic group cluster stack",
++  "96009929dc056d4f": "Auto",
++  "14cffe93cf9dcf3b": "What scrolling does on the graph view. Auto zooms with a mouse wheel and pans with a trackpad. Pinch always zooms.",
++  "99c3f6ce6d432f3c": "Regroup with model",
++  "7e3865d3a9dc02a2": "Categorising",
++  "49a3108d60b17635": "Grouping…",
++  "98d8ccfc3090b082": "Model grouping failed: the request did not go through",
++  "5d990c13f4dbf491": "Model grouping failed: the answer could not be read",
++  "3d002df97397178b": [
++    "Grouped by model: ",
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session moved or renamed"],
++        "other": [["count"], " sessions moved or renamed"]
++      }
++    ]
++  ],
++  "7316e487b69f764b": "Close window",
++  "30caa4d6c6d72ca4": "This thread is on an environment this app is not connected to.",
++  "40dddeb2411bd595": "Pointer: drag on the board selects (V)",
++  "a18c83a541b3a1ed": "Hand: drag on the board pans (H)",
++  "48edbcadf9aea1ec": "Board controls (?)",
++  "b9d7f76033e263b8": "Search the board (/)",
++  "fe77313272279594": "Search the board",
++  "6e877b0f8c1cf78e": "Ungrouped",
++  "32e266aeb09259af": [["count"], " linked"],
++  "f65ff0078152b632": "Board controls",
++  "6ba763f7d6164d4f": "Keyboard",
++  "d317f55c5ba28ede": "Mouse and trackpad",
++  "3d4100a88648be13": [["count"], " selected"],
++  "5873b9ad7dd0c649": "Group",
++  "e65c479625a89d8d": "Ungroup",
++  "cdc61fc925e62c34": "Group the selection",
++  "2f087e4a8399a9b4": "Ungroup the selection",
++  "80b91abe32e46507": "Clear the selection",
++  "dd32ac87511a8be4": "Pointer: drag on the board selects",
++  "929c253d3b278914": "Hand: drag on the board pans",
++  "57dab67186a3ad46": "Show these controls",
++  "1dbd12f5b3235848": "Click a card",
++  "3a61d3e4c884259e": "Open its session's window",
++  "78debb25a001812f": "Ctrl- or Cmd-click a card",
++  "d7a9e82df29ac24f": "Open it in the full view",
++  "66446fae6ad92b6d": "Shift-click a card",
++  "1ad6629876691601": "Add it to the selection",
++  "22d3222410519920": "Drag a card onto a card or stack",
++  "0f666744e1a0a5dc": "Group them",
++  "b4fc125db14974cc": "Drag a stack's name or front card",
++  "ae41ab54dc918421": "Move the whole stack",
++  "04dadc62f47b16f9": "Drag on the board",
++  "d9258133bc64fa77": "Select with the pointer, pan with the hand",
++  "f6c3512ea8c9e909": "Space and drag",
++  "b97a61f1ad6faa16": "Pan with either tool",
++  "137ea9d327ecbba7": "Mouse wheel",
++  "19712bf41deca2f4": "Zoom, or pan as set in Labs",
++  "545b5d755962af70": "Two-finger scroll",
++  "986c5cb23b632ee0": "Pan",
++  "155887e3cf42e5fa": "Pinch",
++  "26c2b3f1a0eb84d8": "Zoom",
++  "2317620fc46fbcdf": "Double-click a stack's name",
++  "0bb979c1ec9e8edd": "Rename the topic",
++  "a058403fb19a6312": "Open in full view",
++  "297378ea6a2a9149": "Press E or Enter to open the session's window. Press Tab for the next card.",
++  "a539068cd5a64974": "Fit all sessions (Space)",
++  "e76e87dfccd34b7c": "Board options",
++  "8ec89e07e8acbd8a": "Show topic labels",
++  "265c463f79501b1e": "Session name",
++  "d3099bdf8cc03611": "Restore window",
++  "81d8530121a8304a": "Maximize window",
++  "17ed5227835faf2e": "Pan the board; hold Shift to pan faster",
++  "c437594040a7bd13": "Tap to fit all sessions; hold and drag to pan",
++  "52c2da596e634424": "Select the session nearest the centre, then the next outward",
++  "006269bf6e4b0df3": "Select the previous session, back toward the centre",
++  "49e7d85aa1099621": "Open the selected session's window",
++  "6f8d7abafc59dca4": "Open the selected session in the full view",
++  "30f8742bd9c96032": "Put the front window back into its card",
++  "8d9ef42640a15f34": "Fill the board with the front window, or restore it",
++  "dfc0557599854ede": "Rename the selected session or topic",
++  "392f1fd2f85d6d15": "Go to the next session that needs you",
++  "811b7bbda79fad72": "Go to the previous session that needs you",
++  "b51f28511eb41348": "Zoom to the selection",
++  "6fd3ba01b534cb5f": "Tidy, keeping pinned cards; with Shift, unpin and tidy them too",
++  "2bd93cc71ec59cea": "Pin the selection where it is, or unpin it",
++  "4230b86b4c7ad7d0": "Show or hide topic labels",
++  "ec9e5fe3ea3baeca": "Undo a board edit",
++  "9418cb461d3a9652": "Redo a board edit",
++  "38a4d0c36d05f103": "Select every card",
++  "01098db4169b685e": "Move the selection; hold Shift to move further",
++  "2030c568066d1497": "Board overview (M)",
++  "86ad757d8459746d": "Keep the board overview shown, or only when nothing is in view",
++  "0eff1fbe6f6a3232": [["count"], " more need you"],
++  "ab3eb29c2afd79f9": "Needs input",
++  "0217faf8adeba852": "Request",
++  "19c624b0cac87057": "Next session that needs you",
++  "cf52d6991422a460": "Play a soft chime when a session starts to wait for your input, an approval or a request, in any view. It stays silent while the app's own notification sound is on.",
++  "c65d6f2d2e96a845": "Sound when a session needs you",
++  "16f405dde7ccc0a1": "Quiet",
++  "294897d168ec16d8": "Normal",
++  "1424b3916b6fd99b": "How loud the chime is when a session needs you.",
++  "ac4b1011702b3d9c": "Chime volume",
++  "b7d82557b8ced9f5": "beta graph chime ding alert input approval request",
++  "35e0f540f311fe67": "beta graph chime ding sound loud quiet",
++  "f434f83ffb5dedc5": "On demand",
++  "4de15d5e63a78809": "None",
++  "431f059abb0c7ae8": ["Links shown: ", ["mode"], " (L)"],
++  "8d7e75e9c21047f8": "Show links always, only on activity or focus, or never",
++  "229d9549cdfd23d8": "Classic",
++  "5c63aecb1947677a": "Quiet",
++  "4e275259e609377f": "Graph view link style",
++  "506a64c4a2a2f840": "Grid",
++  "ecd8b79bac43e58d": "Graph view hub layout",
++  "453d205b406a2f2b": "beta graph board links lines edges quiet classic hairline",
++  "d442d37409c0a1df": "beta graph board hub orbit rings grid coordinator layout",
++  "ee7c655081f5748c": "Auto",
++  "7f0bedb33ce73f98": "How the graph view draws links. Classic is dotted. Quiet draws thin lines in their topics' colours that brighten while a message crosses or one of their cards is in focus.",
++  "16e7de7f42d7627f": "Orbit",
++  "9f631faf332fd047": "Lattice",
++  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
+ }
+diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
+index b7d47cef34..a60518c4c5 100644
+--- a/apps/web/src/i18n/translations/ja.json
++++ b/apps/web/src/i18n/translations/ja.json
+@@ -22062,5 +22062,189 @@
+   "cae9a2562d292fb2": "T3 Connect からサインアウトするか、アカウントを切り替えると削除されます。",
+   "d26940b4c84bc412": "直接ペアリングできませんでした",
+   "cf60d69dc03bf548": "ペアリング中にこのルートが変更または削除されました。",
+-  "7fb949a3145125c8": "ペアリング中…"
++  "7fb949a3145125c8": "ペアリング中…",
++  "9373d6b15580e370": "Open graph view",
++  "d63b37238b4c9ead": "Board overview",
++  "2fe00e341924b384": "Reset zoom to 100%",
++  "4a7eafd4c2305023": "Tidy (T); Shift-click also unpins pinned cards",
++  "fe7fae816ab85d4a": ["Tidied ", ["moved"], " · kept ", ["keptPinned"], " pinned"],
++  "50b817840615a5bd": ["Tidied ", ["moved"]],
++  "f56175a9b8bbea7a": ["Nothing to tidy · ", ["keptPinned"], " pinned; Shift+T unpins them"],
++  "bd7d571288ab923e": "Nothing to tidy",
++  "068a1011c54da3ca": "Pinned in place. Press P or use the menu to unpin.",
++  "c39800e7c51b08b7": "Graph view breadcrumb",
++  "240d82e8fee63cc9": "Graph",
++  "8511e992f1dc13e9": "No live sessions",
++  "d01fa0e99314386e": "Pinned, active and working threads appear here as cards.",
++  "f09561046cede33d": "Graph View: Open",
++  "3e0ca71b8f943699": "Zoom",
++  "981938774208dc21": "Pan",
++  "ee5d2178d72ab071": "Graph view scroll wheel",
++  "c4e08d6d1b3cdc3c": "beta graph board canvas zoom pan mouse wheel trackpad",
++  "8621504b403032ee": "Sessions view",
++  "15f5f03f58a86ce7": "List view",
++  "d9a3af81c5423d1c": "Graph view",
++  "6547dc5ee01a1fb5": "Violet",
++  "a9b839232280f087": "Orange",
++  "4161f205b26b786a": "Green",
++  "59743642dce7525d": "Sky",
++  "505bf6aafcc8045c": "Pink",
++  "ac354fdbab95ca12": "Yellow",
++  "80a9bc509baace42": "Blue",
++  "f0e643880bd5ec6a": "Teal",
++  "d98b581ca1a31c75": "Red",
++  "7c840a561bfdb610": "Lime",
++  "c2cb29128044e0d2": "New group",
++  "11ef0d3fd48cd663": "Group selection",
++  "f871bbe3acab5bf4": "Ungroup",
++  "c83302e59dd9c71f": "Settle",
++  "8193bb7925cb9c49": "Unpin position",
++  "30e8d546db983909": "Pin position",
++  "601f7cb67378b610": "Change colour",
++  "4b4347a583a51a97": "Needs you",
++  "54182e3ac0810b4a": "Groups",
++  "f1f55521bea76543": "Board",
++  "7c38362c1049cfc8": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session needs you"],
++        "other": [["count"], " sessions need you"]
++      }
++    ]
++  ],
++  "0f8bf9c96f5dc5c4": [["count"], " active"],
++  "536f22b18be19223": [["count"], " need you"],
++  "7c8917d2c83215d7": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " group"],
++        "other": [["count"], " groups"]
++      }
++    ]
++  ],
++  "d71a89aaece40f6c": "Put each new session on the graph view in a group with sessions that share its topic: first by its title, then by the text-generation model of a connected environment. Groups you set by hand stay as they are.",
++  "8587a01630abde31": "Auto-group new sessions",
++  "6e0f44a87b6ae219": "beta graph board topic group cluster stack",
++  "96009929dc056d4f": "Auto",
++  "14cffe93cf9dcf3b": "What scrolling does on the graph view. Auto zooms with a mouse wheel and pans with a trackpad. Pinch always zooms.",
++  "99c3f6ce6d432f3c": "Regroup with model",
++  "7e3865d3a9dc02a2": "Categorising",
++  "49a3108d60b17635": "Grouping…",
++  "98d8ccfc3090b082": "Model grouping failed: the request did not go through",
++  "5d990c13f4dbf491": "Model grouping failed: the answer could not be read",
++  "3d002df97397178b": [
++    "Grouped by model: ",
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session moved or renamed"],
++        "other": [["count"], " sessions moved or renamed"]
++      }
++    ]
++  ],
++  "7316e487b69f764b": "Close window",
++  "30caa4d6c6d72ca4": "This thread is on an environment this app is not connected to.",
++  "40dddeb2411bd595": "Pointer: drag on the board selects (V)",
++  "a18c83a541b3a1ed": "Hand: drag on the board pans (H)",
++  "48edbcadf9aea1ec": "Board controls (?)",
++  "b9d7f76033e263b8": "Search the board (/)",
++  "fe77313272279594": "Search the board",
++  "6e877b0f8c1cf78e": "Ungrouped",
++  "32e266aeb09259af": [["count"], " linked"],
++  "f65ff0078152b632": "Board controls",
++  "6ba763f7d6164d4f": "Keyboard",
++  "d317f55c5ba28ede": "Mouse and trackpad",
++  "3d4100a88648be13": [["count"], " selected"],
++  "5873b9ad7dd0c649": "Group",
++  "e65c479625a89d8d": "Ungroup",
++  "cdc61fc925e62c34": "Group the selection",
++  "2f087e4a8399a9b4": "Ungroup the selection",
++  "80b91abe32e46507": "Clear the selection",
++  "dd32ac87511a8be4": "Pointer: drag on the board selects",
++  "929c253d3b278914": "Hand: drag on the board pans",
++  "57dab67186a3ad46": "Show these controls",
++  "1dbd12f5b3235848": "Click a card",
++  "3a61d3e4c884259e": "Open its session's window",
++  "78debb25a001812f": "Ctrl- or Cmd-click a card",
++  "d7a9e82df29ac24f": "Open it in the full view",
++  "66446fae6ad92b6d": "Shift-click a card",
++  "1ad6629876691601": "Add it to the selection",
++  "22d3222410519920": "Drag a card onto a card or stack",
++  "0f666744e1a0a5dc": "Group them",
++  "b4fc125db14974cc": "Drag a stack's name or front card",
++  "ae41ab54dc918421": "Move the whole stack",
++  "04dadc62f47b16f9": "Drag on the board",
++  "d9258133bc64fa77": "Select with the pointer, pan with the hand",
++  "f6c3512ea8c9e909": "Space and drag",
++  "b97a61f1ad6faa16": "Pan with either tool",
++  "137ea9d327ecbba7": "Mouse wheel",
++  "19712bf41deca2f4": "Zoom, or pan as set in Labs",
++  "545b5d755962af70": "Two-finger scroll",
++  "986c5cb23b632ee0": "Pan",
++  "155887e3cf42e5fa": "Pinch",
++  "26c2b3f1a0eb84d8": "Zoom",
++  "2317620fc46fbcdf": "Double-click a stack's name",
++  "0bb979c1ec9e8edd": "Rename the topic",
++  "a058403fb19a6312": "Open in full view",
++  "297378ea6a2a9149": "Press E or Enter to open the session's window. Press Tab for the next card.",
++  "a539068cd5a64974": "Fit all sessions (Space)",
++  "e76e87dfccd34b7c": "Board options",
++  "8ec89e07e8acbd8a": "Show topic labels",
++  "265c463f79501b1e": "Session name",
++  "d3099bdf8cc03611": "Restore window",
++  "81d8530121a8304a": "Maximize window",
++  "17ed5227835faf2e": "Pan the board; hold Shift to pan faster",
++  "c437594040a7bd13": "Tap to fit all sessions; hold and drag to pan",
++  "52c2da596e634424": "Select the session nearest the centre, then the next outward",
++  "006269bf6e4b0df3": "Select the previous session, back toward the centre",
++  "49e7d85aa1099621": "Open the selected session's window",
++  "6f8d7abafc59dca4": "Open the selected session in the full view",
++  "30f8742bd9c96032": "Put the front window back into its card",
++  "8d9ef42640a15f34": "Fill the board with the front window, or restore it",
++  "dfc0557599854ede": "Rename the selected session or topic",
++  "392f1fd2f85d6d15": "Go to the next session that needs you",
++  "811b7bbda79fad72": "Go to the previous session that needs you",
++  "b51f28511eb41348": "Zoom to the selection",
++  "6fd3ba01b534cb5f": "Tidy, keeping pinned cards; with Shift, unpin and tidy them too",
++  "2bd93cc71ec59cea": "Pin the selection where it is, or unpin it",
++  "4230b86b4c7ad7d0": "Show or hide topic labels",
++  "ec9e5fe3ea3baeca": "Undo a board edit",
++  "9418cb461d3a9652": "Redo a board edit",
++  "38a4d0c36d05f103": "Select every card",
++  "01098db4169b685e": "Move the selection; hold Shift to move further",
++  "2030c568066d1497": "Board overview (M)",
++  "86ad757d8459746d": "Keep the board overview shown, or only when nothing is in view",
++  "0eff1fbe6f6a3232": [["count"], " more need you"],
++  "ab3eb29c2afd79f9": "Needs input",
++  "0217faf8adeba852": "Request",
++  "19c624b0cac87057": "Next session that needs you",
++  "cf52d6991422a460": "Play a soft chime when a session starts to wait for your input, an approval or a request, in any view. It stays silent while the app's own notification sound is on.",
++  "c65d6f2d2e96a845": "Sound when a session needs you",
++  "16f405dde7ccc0a1": "Quiet",
++  "294897d168ec16d8": "Normal",
++  "1424b3916b6fd99b": "How loud the chime is when a session needs you.",
++  "ac4b1011702b3d9c": "Chime volume",
++  "b7d82557b8ced9f5": "beta graph chime ding alert input approval request",
++  "35e0f540f311fe67": "beta graph chime ding sound loud quiet",
++  "f434f83ffb5dedc5": "On demand",
++  "4de15d5e63a78809": "None",
++  "431f059abb0c7ae8": ["Links shown: ", ["mode"], " (L)"],
++  "8d7e75e9c21047f8": "Show links always, only on activity or focus, or never",
++  "229d9549cdfd23d8": "Classic",
++  "5c63aecb1947677a": "Quiet",
++  "4e275259e609377f": "Graph view link style",
++  "506a64c4a2a2f840": "Grid",
++  "ecd8b79bac43e58d": "Graph view hub layout",
++  "453d205b406a2f2b": "beta graph board links lines edges quiet classic hairline",
++  "d442d37409c0a1df": "beta graph board hub orbit rings grid coordinator layout",
++  "ee7c655081f5748c": "Auto",
++  "7f0bedb33ce73f98": "How the graph view draws links. Classic is dotted. Quiet draws thin lines in their topics' colours that brighten while a message crosses or one of their cards is in focus.",
++  "16e7de7f42d7627f": "Orbit",
++  "9f631faf332fd047": "Lattice",
++  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
+ }
+diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
+index 3159485442..5dca02a100 100644
+--- a/apps/web/src/i18n/translations/ko.json
++++ b/apps/web/src/i18n/translations/ko.json
+@@ -21895,5 +21895,189 @@
+   "cae9a2562d292fb2": "T3 Connect에서 로그아웃하거나 계정을 전환하면 제거됩니다.",
+   "d26940b4c84bc412": "직접 페어링하지 못했습니다",
+   "cf60d69dc03bf548": "페어링 중에 이 경로가 변경되거나 삭제되었습니다.",
+-  "7fb949a3145125c8": "페어링 중…"
++  "7fb949a3145125c8": "페어링 중…",
++  "9373d6b15580e370": "Open graph view",
++  "d63b37238b4c9ead": "Board overview",
++  "2fe00e341924b384": "Reset zoom to 100%",
++  "4a7eafd4c2305023": "Tidy (T); Shift-click also unpins pinned cards",
++  "fe7fae816ab85d4a": ["Tidied ", ["moved"], " · kept ", ["keptPinned"], " pinned"],
++  "50b817840615a5bd": ["Tidied ", ["moved"]],
++  "f56175a9b8bbea7a": ["Nothing to tidy · ", ["keptPinned"], " pinned; Shift+T unpins them"],
++  "bd7d571288ab923e": "Nothing to tidy",
++  "068a1011c54da3ca": "Pinned in place. Press P or use the menu to unpin.",
++  "c39800e7c51b08b7": "Graph view breadcrumb",
++  "240d82e8fee63cc9": "Graph",
++  "8511e992f1dc13e9": "No live sessions",
++  "d01fa0e99314386e": "Pinned, active and working threads appear here as cards.",
++  "f09561046cede33d": "Graph View: Open",
++  "3e0ca71b8f943699": "Zoom",
++  "981938774208dc21": "Pan",
++  "ee5d2178d72ab071": "Graph view scroll wheel",
++  "c4e08d6d1b3cdc3c": "beta graph board canvas zoom pan mouse wheel trackpad",
++  "8621504b403032ee": "Sessions view",
++  "15f5f03f58a86ce7": "List view",
++  "d9a3af81c5423d1c": "Graph view",
++  "6547dc5ee01a1fb5": "Violet",
++  "a9b839232280f087": "Orange",
++  "4161f205b26b786a": "Green",
++  "59743642dce7525d": "Sky",
++  "505bf6aafcc8045c": "Pink",
++  "ac354fdbab95ca12": "Yellow",
++  "80a9bc509baace42": "Blue",
++  "f0e643880bd5ec6a": "Teal",
++  "d98b581ca1a31c75": "Red",
++  "7c840a561bfdb610": "Lime",
++  "c2cb29128044e0d2": "New group",
++  "11ef0d3fd48cd663": "Group selection",
++  "f871bbe3acab5bf4": "Ungroup",
++  "c83302e59dd9c71f": "Settle",
++  "8193bb7925cb9c49": "Unpin position",
++  "30e8d546db983909": "Pin position",
++  "601f7cb67378b610": "Change colour",
++  "4b4347a583a51a97": "Needs you",
++  "54182e3ac0810b4a": "Groups",
++  "f1f55521bea76543": "Board",
++  "7c38362c1049cfc8": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session needs you"],
++        "other": [["count"], " sessions need you"]
++      }
++    ]
++  ],
++  "0f8bf9c96f5dc5c4": [["count"], " active"],
++  "536f22b18be19223": [["count"], " need you"],
++  "7c8917d2c83215d7": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " group"],
++        "other": [["count"], " groups"]
++      }
++    ]
++  ],
++  "d71a89aaece40f6c": "Put each new session on the graph view in a group with sessions that share its topic: first by its title, then by the text-generation model of a connected environment. Groups you set by hand stay as they are.",
++  "8587a01630abde31": "Auto-group new sessions",
++  "6e0f44a87b6ae219": "beta graph board topic group cluster stack",
++  "96009929dc056d4f": "Auto",
++  "14cffe93cf9dcf3b": "What scrolling does on the graph view. Auto zooms with a mouse wheel and pans with a trackpad. Pinch always zooms.",
++  "99c3f6ce6d432f3c": "Regroup with model",
++  "7e3865d3a9dc02a2": "Categorising",
++  "49a3108d60b17635": "Grouping…",
++  "98d8ccfc3090b082": "Model grouping failed: the request did not go through",
++  "5d990c13f4dbf491": "Model grouping failed: the answer could not be read",
++  "3d002df97397178b": [
++    "Grouped by model: ",
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session moved or renamed"],
++        "other": [["count"], " sessions moved or renamed"]
++      }
++    ]
++  ],
++  "7316e487b69f764b": "Close window",
++  "30caa4d6c6d72ca4": "This thread is on an environment this app is not connected to.",
++  "40dddeb2411bd595": "Pointer: drag on the board selects (V)",
++  "a18c83a541b3a1ed": "Hand: drag on the board pans (H)",
++  "48edbcadf9aea1ec": "Board controls (?)",
++  "b9d7f76033e263b8": "Search the board (/)",
++  "fe77313272279594": "Search the board",
++  "6e877b0f8c1cf78e": "Ungrouped",
++  "32e266aeb09259af": [["count"], " linked"],
++  "f65ff0078152b632": "Board controls",
++  "6ba763f7d6164d4f": "Keyboard",
++  "d317f55c5ba28ede": "Mouse and trackpad",
++  "3d4100a88648be13": [["count"], " selected"],
++  "5873b9ad7dd0c649": "Group",
++  "e65c479625a89d8d": "Ungroup",
++  "cdc61fc925e62c34": "Group the selection",
++  "2f087e4a8399a9b4": "Ungroup the selection",
++  "80b91abe32e46507": "Clear the selection",
++  "dd32ac87511a8be4": "Pointer: drag on the board selects",
++  "929c253d3b278914": "Hand: drag on the board pans",
++  "57dab67186a3ad46": "Show these controls",
++  "1dbd12f5b3235848": "Click a card",
++  "3a61d3e4c884259e": "Open its session's window",
++  "78debb25a001812f": "Ctrl- or Cmd-click a card",
++  "d7a9e82df29ac24f": "Open it in the full view",
++  "66446fae6ad92b6d": "Shift-click a card",
++  "1ad6629876691601": "Add it to the selection",
++  "22d3222410519920": "Drag a card onto a card or stack",
++  "0f666744e1a0a5dc": "Group them",
++  "b4fc125db14974cc": "Drag a stack's name or front card",
++  "ae41ab54dc918421": "Move the whole stack",
++  "04dadc62f47b16f9": "Drag on the board",
++  "d9258133bc64fa77": "Select with the pointer, pan with the hand",
++  "f6c3512ea8c9e909": "Space and drag",
++  "b97a61f1ad6faa16": "Pan with either tool",
++  "137ea9d327ecbba7": "Mouse wheel",
++  "19712bf41deca2f4": "Zoom, or pan as set in Labs",
++  "545b5d755962af70": "Two-finger scroll",
++  "986c5cb23b632ee0": "Pan",
++  "155887e3cf42e5fa": "Pinch",
++  "26c2b3f1a0eb84d8": "Zoom",
++  "2317620fc46fbcdf": "Double-click a stack's name",
++  "0bb979c1ec9e8edd": "Rename the topic",
++  "a058403fb19a6312": "Open in full view",
++  "297378ea6a2a9149": "Press E or Enter to open the session's window. Press Tab for the next card.",
++  "a539068cd5a64974": "Fit all sessions (Space)",
++  "e76e87dfccd34b7c": "Board options",
++  "8ec89e07e8acbd8a": "Show topic labels",
++  "265c463f79501b1e": "Session name",
++  "d3099bdf8cc03611": "Restore window",
++  "81d8530121a8304a": "Maximize window",
++  "17ed5227835faf2e": "Pan the board; hold Shift to pan faster",
++  "c437594040a7bd13": "Tap to fit all sessions; hold and drag to pan",
++  "52c2da596e634424": "Select the session nearest the centre, then the next outward",
++  "006269bf6e4b0df3": "Select the previous session, back toward the centre",
++  "49e7d85aa1099621": "Open the selected session's window",
++  "6f8d7abafc59dca4": "Open the selected session in the full view",
++  "30f8742bd9c96032": "Put the front window back into its card",
++  "8d9ef42640a15f34": "Fill the board with the front window, or restore it",
++  "dfc0557599854ede": "Rename the selected session or topic",
++  "392f1fd2f85d6d15": "Go to the next session that needs you",
++  "811b7bbda79fad72": "Go to the previous session that needs you",
++  "b51f28511eb41348": "Zoom to the selection",
++  "6fd3ba01b534cb5f": "Tidy, keeping pinned cards; with Shift, unpin and tidy them too",
++  "2bd93cc71ec59cea": "Pin the selection where it is, or unpin it",
++  "4230b86b4c7ad7d0": "Show or hide topic labels",
++  "ec9e5fe3ea3baeca": "Undo a board edit",
++  "9418cb461d3a9652": "Redo a board edit",
++  "38a4d0c36d05f103": "Select every card",
++  "01098db4169b685e": "Move the selection; hold Shift to move further",
++  "2030c568066d1497": "Board overview (M)",
++  "86ad757d8459746d": "Keep the board overview shown, or only when nothing is in view",
++  "0eff1fbe6f6a3232": [["count"], " more need you"],
++  "ab3eb29c2afd79f9": "Needs input",
++  "0217faf8adeba852": "Request",
++  "19c624b0cac87057": "Next session that needs you",
++  "cf52d6991422a460": "Play a soft chime when a session starts to wait for your input, an approval or a request, in any view. It stays silent while the app's own notification sound is on.",
++  "c65d6f2d2e96a845": "Sound when a session needs you",
++  "16f405dde7ccc0a1": "Quiet",
++  "294897d168ec16d8": "Normal",
++  "1424b3916b6fd99b": "How loud the chime is when a session needs you.",
++  "ac4b1011702b3d9c": "Chime volume",
++  "b7d82557b8ced9f5": "beta graph chime ding alert input approval request",
++  "35e0f540f311fe67": "beta graph chime ding sound loud quiet",
++  "f434f83ffb5dedc5": "On demand",
++  "4de15d5e63a78809": "None",
++  "431f059abb0c7ae8": ["Links shown: ", ["mode"], " (L)"],
++  "8d7e75e9c21047f8": "Show links always, only on activity or focus, or never",
++  "229d9549cdfd23d8": "Classic",
++  "5c63aecb1947677a": "Quiet",
++  "4e275259e609377f": "Graph view link style",
++  "506a64c4a2a2f840": "Grid",
++  "ecd8b79bac43e58d": "Graph view hub layout",
++  "453d205b406a2f2b": "beta graph board links lines edges quiet classic hairline",
++  "d442d37409c0a1df": "beta graph board hub orbit rings grid coordinator layout",
++  "ee7c655081f5748c": "Auto",
++  "7f0bedb33ce73f98": "How the graph view draws links. Classic is dotted. Quiet draws thin lines in their topics' colours that brighten while a message crosses or one of their cards is in focus.",
++  "16e7de7f42d7627f": "Orbit",
++  "9f631faf332fd047": "Lattice",
++  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
+ }
+diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
+index e92469496b..c1fe315ade 100644
+--- a/apps/web/src/i18n/translations/pl.json
++++ b/apps/web/src/i18n/translations/pl.json
+@@ -24713,5 +24713,189 @@
+   "cae9a2562d292fb2": "Usuwane po wylogowaniu z T3 Connect lub zmianie konta.",
+   "d26940b4c84bc412": "Nie udało się sparować bezpośrednio",
+   "cf60d69dc03bf548": "Podczas parowania ta trasa została zmieniona lub usunięta.",
+-  "7fb949a3145125c8": "Parowanie…"
++  "7fb949a3145125c8": "Parowanie…",
++  "9373d6b15580e370": "Open graph view",
++  "d63b37238b4c9ead": "Board overview",
++  "2fe00e341924b384": "Reset zoom to 100%",
++  "4a7eafd4c2305023": "Tidy (T); Shift-click also unpins pinned cards",
++  "fe7fae816ab85d4a": ["Tidied ", ["moved"], " · kept ", ["keptPinned"], " pinned"],
++  "50b817840615a5bd": ["Tidied ", ["moved"]],
++  "f56175a9b8bbea7a": ["Nothing to tidy · ", ["keptPinned"], " pinned; Shift+T unpins them"],
++  "bd7d571288ab923e": "Nothing to tidy",
++  "068a1011c54da3ca": "Pinned in place. Press P or use the menu to unpin.",
++  "c39800e7c51b08b7": "Graph view breadcrumb",
++  "240d82e8fee63cc9": "Graph",
++  "8511e992f1dc13e9": "No live sessions",
++  "d01fa0e99314386e": "Pinned, active and working threads appear here as cards.",
++  "f09561046cede33d": "Graph View: Open",
++  "3e0ca71b8f943699": "Zoom",
++  "981938774208dc21": "Pan",
++  "ee5d2178d72ab071": "Graph view scroll wheel",
++  "c4e08d6d1b3cdc3c": "beta graph board canvas zoom pan mouse wheel trackpad",
++  "8621504b403032ee": "Sessions view",
++  "15f5f03f58a86ce7": "List view",
++  "d9a3af81c5423d1c": "Graph view",
++  "6547dc5ee01a1fb5": "Violet",
++  "a9b839232280f087": "Orange",
++  "4161f205b26b786a": "Green",
++  "59743642dce7525d": "Sky",
++  "505bf6aafcc8045c": "Pink",
++  "ac354fdbab95ca12": "Yellow",
++  "80a9bc509baace42": "Blue",
++  "f0e643880bd5ec6a": "Teal",
++  "d98b581ca1a31c75": "Red",
++  "7c840a561bfdb610": "Lime",
++  "c2cb29128044e0d2": "New group",
++  "11ef0d3fd48cd663": "Group selection",
++  "f871bbe3acab5bf4": "Ungroup",
++  "c83302e59dd9c71f": "Settle",
++  "8193bb7925cb9c49": "Unpin position",
++  "30e8d546db983909": "Pin position",
++  "601f7cb67378b610": "Change colour",
++  "4b4347a583a51a97": "Needs you",
++  "54182e3ac0810b4a": "Groups",
++  "f1f55521bea76543": "Board",
++  "7c38362c1049cfc8": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session needs you"],
++        "other": [["count"], " sessions need you"]
++      }
++    ]
++  ],
++  "0f8bf9c96f5dc5c4": [["count"], " active"],
++  "536f22b18be19223": [["count"], " need you"],
++  "7c8917d2c83215d7": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " group"],
++        "other": [["count"], " groups"]
++      }
++    ]
++  ],
++  "d71a89aaece40f6c": "Put each new session on the graph view in a group with sessions that share its topic: first by its title, then by the text-generation model of a connected environment. Groups you set by hand stay as they are.",
++  "8587a01630abde31": "Auto-group new sessions",
++  "6e0f44a87b6ae219": "beta graph board topic group cluster stack",
++  "96009929dc056d4f": "Auto",
++  "14cffe93cf9dcf3b": "What scrolling does on the graph view. Auto zooms with a mouse wheel and pans with a trackpad. Pinch always zooms.",
++  "99c3f6ce6d432f3c": "Regroup with model",
++  "7e3865d3a9dc02a2": "Categorising",
++  "49a3108d60b17635": "Grouping…",
++  "98d8ccfc3090b082": "Model grouping failed: the request did not go through",
++  "5d990c13f4dbf491": "Model grouping failed: the answer could not be read",
++  "3d002df97397178b": [
++    "Grouped by model: ",
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session moved or renamed"],
++        "other": [["count"], " sessions moved or renamed"]
++      }
++    ]
++  ],
++  "7316e487b69f764b": "Close window",
++  "30caa4d6c6d72ca4": "This thread is on an environment this app is not connected to.",
++  "40dddeb2411bd595": "Pointer: drag on the board selects (V)",
++  "a18c83a541b3a1ed": "Hand: drag on the board pans (H)",
++  "48edbcadf9aea1ec": "Board controls (?)",
++  "b9d7f76033e263b8": "Search the board (/)",
++  "fe77313272279594": "Search the board",
++  "6e877b0f8c1cf78e": "Ungrouped",
++  "32e266aeb09259af": [["count"], " linked"],
++  "f65ff0078152b632": "Board controls",
++  "6ba763f7d6164d4f": "Keyboard",
++  "d317f55c5ba28ede": "Mouse and trackpad",
++  "3d4100a88648be13": [["count"], " selected"],
++  "5873b9ad7dd0c649": "Group",
++  "e65c479625a89d8d": "Ungroup",
++  "cdc61fc925e62c34": "Group the selection",
++  "2f087e4a8399a9b4": "Ungroup the selection",
++  "80b91abe32e46507": "Clear the selection",
++  "dd32ac87511a8be4": "Pointer: drag on the board selects",
++  "929c253d3b278914": "Hand: drag on the board pans",
++  "57dab67186a3ad46": "Show these controls",
++  "1dbd12f5b3235848": "Click a card",
++  "3a61d3e4c884259e": "Open its session's window",
++  "78debb25a001812f": "Ctrl- or Cmd-click a card",
++  "d7a9e82df29ac24f": "Open it in the full view",
++  "66446fae6ad92b6d": "Shift-click a card",
++  "1ad6629876691601": "Add it to the selection",
++  "22d3222410519920": "Drag a card onto a card or stack",
++  "0f666744e1a0a5dc": "Group them",
++  "b4fc125db14974cc": "Drag a stack's name or front card",
++  "ae41ab54dc918421": "Move the whole stack",
++  "04dadc62f47b16f9": "Drag on the board",
++  "d9258133bc64fa77": "Select with the pointer, pan with the hand",
++  "f6c3512ea8c9e909": "Space and drag",
++  "b97a61f1ad6faa16": "Pan with either tool",
++  "137ea9d327ecbba7": "Mouse wheel",
++  "19712bf41deca2f4": "Zoom, or pan as set in Labs",
++  "545b5d755962af70": "Two-finger scroll",
++  "986c5cb23b632ee0": "Pan",
++  "155887e3cf42e5fa": "Pinch",
++  "26c2b3f1a0eb84d8": "Zoom",
++  "2317620fc46fbcdf": "Double-click a stack's name",
++  "0bb979c1ec9e8edd": "Rename the topic",
++  "a058403fb19a6312": "Open in full view",
++  "297378ea6a2a9149": "Press E or Enter to open the session's window. Press Tab for the next card.",
++  "a539068cd5a64974": "Fit all sessions (Space)",
++  "e76e87dfccd34b7c": "Board options",
++  "8ec89e07e8acbd8a": "Show topic labels",
++  "265c463f79501b1e": "Session name",
++  "d3099bdf8cc03611": "Restore window",
++  "81d8530121a8304a": "Maximize window",
++  "17ed5227835faf2e": "Pan the board; hold Shift to pan faster",
++  "c437594040a7bd13": "Tap to fit all sessions; hold and drag to pan",
++  "52c2da596e634424": "Select the session nearest the centre, then the next outward",
++  "006269bf6e4b0df3": "Select the previous session, back toward the centre",
++  "49e7d85aa1099621": "Open the selected session's window",
++  "6f8d7abafc59dca4": "Open the selected session in the full view",
++  "30f8742bd9c96032": "Put the front window back into its card",
++  "8d9ef42640a15f34": "Fill the board with the front window, or restore it",
++  "dfc0557599854ede": "Rename the selected session or topic",
++  "392f1fd2f85d6d15": "Go to the next session that needs you",
++  "811b7bbda79fad72": "Go to the previous session that needs you",
++  "b51f28511eb41348": "Zoom to the selection",
++  "6fd3ba01b534cb5f": "Tidy, keeping pinned cards; with Shift, unpin and tidy them too",
++  "2bd93cc71ec59cea": "Pin the selection where it is, or unpin it",
++  "4230b86b4c7ad7d0": "Show or hide topic labels",
++  "ec9e5fe3ea3baeca": "Undo a board edit",
++  "9418cb461d3a9652": "Redo a board edit",
++  "38a4d0c36d05f103": "Select every card",
++  "01098db4169b685e": "Move the selection; hold Shift to move further",
++  "2030c568066d1497": "Board overview (M)",
++  "86ad757d8459746d": "Keep the board overview shown, or only when nothing is in view",
++  "0eff1fbe6f6a3232": [["count"], " more need you"],
++  "ab3eb29c2afd79f9": "Needs input",
++  "0217faf8adeba852": "Request",
++  "19c624b0cac87057": "Next session that needs you",
++  "cf52d6991422a460": "Play a soft chime when a session starts to wait for your input, an approval or a request, in any view. It stays silent while the app's own notification sound is on.",
++  "c65d6f2d2e96a845": "Sound when a session needs you",
++  "16f405dde7ccc0a1": "Quiet",
++  "294897d168ec16d8": "Normal",
++  "1424b3916b6fd99b": "How loud the chime is when a session needs you.",
++  "ac4b1011702b3d9c": "Chime volume",
++  "b7d82557b8ced9f5": "beta graph chime ding alert input approval request",
++  "35e0f540f311fe67": "beta graph chime ding sound loud quiet",
++  "f434f83ffb5dedc5": "On demand",
++  "4de15d5e63a78809": "None",
++  "431f059abb0c7ae8": ["Links shown: ", ["mode"], " (L)"],
++  "8d7e75e9c21047f8": "Show links always, only on activity or focus, or never",
++  "229d9549cdfd23d8": "Classic",
++  "5c63aecb1947677a": "Quiet",
++  "4e275259e609377f": "Graph view link style",
++  "506a64c4a2a2f840": "Grid",
++  "ecd8b79bac43e58d": "Graph view hub layout",
++  "453d205b406a2f2b": "beta graph board links lines edges quiet classic hairline",
++  "d442d37409c0a1df": "beta graph board hub orbit rings grid coordinator layout",
++  "ee7c655081f5748c": "Auto",
++  "7f0bedb33ce73f98": "How the graph view draws links. Classic is dotted. Quiet draws thin lines in their topics' colours that brighten while a message crosses or one of their cards is in focus.",
++  "16e7de7f42d7627f": "Orbit",
++  "9f631faf332fd047": "Lattice",
++  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
+ }
+diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
+index 18af867b5e..8cc6fed535 100644
+--- a/apps/web/src/i18n/translations/pt-BR.json
++++ b/apps/web/src/i18n/translations/pt-BR.json
+@@ -23088,5 +23088,189 @@
+   "cae9a2562d292fb2": "Removido quando você sai do T3 Connect ou troca de conta.",
+   "d26940b4c84bc412": "Não foi possível parear diretamente",
+   "cf60d69dc03bf548": "Esta rota foi alterada ou removida durante o pareamento.",
+-  "7fb949a3145125c8": "Pareando…"
++  "7fb949a3145125c8": "Pareando…",
++  "9373d6b15580e370": "Open graph view",
++  "d63b37238b4c9ead": "Board overview",
++  "2fe00e341924b384": "Reset zoom to 100%",
++  "4a7eafd4c2305023": "Tidy (T); Shift-click also unpins pinned cards",
++  "fe7fae816ab85d4a": ["Tidied ", ["moved"], " · kept ", ["keptPinned"], " pinned"],
++  "50b817840615a5bd": ["Tidied ", ["moved"]],
++  "f56175a9b8bbea7a": ["Nothing to tidy · ", ["keptPinned"], " pinned; Shift+T unpins them"],
++  "bd7d571288ab923e": "Nothing to tidy",
++  "068a1011c54da3ca": "Pinned in place. Press P or use the menu to unpin.",
++  "c39800e7c51b08b7": "Graph view breadcrumb",
++  "240d82e8fee63cc9": "Graph",
++  "8511e992f1dc13e9": "No live sessions",
++  "d01fa0e99314386e": "Pinned, active and working threads appear here as cards.",
++  "f09561046cede33d": "Graph View: Open",
++  "3e0ca71b8f943699": "Zoom",
++  "981938774208dc21": "Pan",
++  "ee5d2178d72ab071": "Graph view scroll wheel",
++  "c4e08d6d1b3cdc3c": "beta graph board canvas zoom pan mouse wheel trackpad",
++  "8621504b403032ee": "Sessions view",
++  "15f5f03f58a86ce7": "List view",
++  "d9a3af81c5423d1c": "Graph view",
++  "6547dc5ee01a1fb5": "Violet",
++  "a9b839232280f087": "Orange",
++  "4161f205b26b786a": "Green",
++  "59743642dce7525d": "Sky",
++  "505bf6aafcc8045c": "Pink",
++  "ac354fdbab95ca12": "Yellow",
++  "80a9bc509baace42": "Blue",
++  "f0e643880bd5ec6a": "Teal",
++  "d98b581ca1a31c75": "Red",
++  "7c840a561bfdb610": "Lime",
++  "c2cb29128044e0d2": "New group",
++  "11ef0d3fd48cd663": "Group selection",
++  "f871bbe3acab5bf4": "Ungroup",
++  "c83302e59dd9c71f": "Settle",
++  "8193bb7925cb9c49": "Unpin position",
++  "30e8d546db983909": "Pin position",
++  "601f7cb67378b610": "Change colour",
++  "4b4347a583a51a97": "Needs you",
++  "54182e3ac0810b4a": "Groups",
++  "f1f55521bea76543": "Board",
++  "7c38362c1049cfc8": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session needs you"],
++        "other": [["count"], " sessions need you"]
++      }
++    ]
++  ],
++  "0f8bf9c96f5dc5c4": [["count"], " active"],
++  "536f22b18be19223": [["count"], " need you"],
++  "7c8917d2c83215d7": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " group"],
++        "other": [["count"], " groups"]
++      }
++    ]
++  ],
++  "d71a89aaece40f6c": "Put each new session on the graph view in a group with sessions that share its topic: first by its title, then by the text-generation model of a connected environment. Groups you set by hand stay as they are.",
++  "8587a01630abde31": "Auto-group new sessions",
++  "6e0f44a87b6ae219": "beta graph board topic group cluster stack",
++  "96009929dc056d4f": "Auto",
++  "14cffe93cf9dcf3b": "What scrolling does on the graph view. Auto zooms with a mouse wheel and pans with a trackpad. Pinch always zooms.",
++  "99c3f6ce6d432f3c": "Regroup with model",
++  "7e3865d3a9dc02a2": "Categorising",
++  "49a3108d60b17635": "Grouping…",
++  "98d8ccfc3090b082": "Model grouping failed: the request did not go through",
++  "5d990c13f4dbf491": "Model grouping failed: the answer could not be read",
++  "3d002df97397178b": [
++    "Grouped by model: ",
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session moved or renamed"],
++        "other": [["count"], " sessions moved or renamed"]
++      }
++    ]
++  ],
++  "7316e487b69f764b": "Close window",
++  "30caa4d6c6d72ca4": "This thread is on an environment this app is not connected to.",
++  "40dddeb2411bd595": "Pointer: drag on the board selects (V)",
++  "a18c83a541b3a1ed": "Hand: drag on the board pans (H)",
++  "48edbcadf9aea1ec": "Board controls (?)",
++  "b9d7f76033e263b8": "Search the board (/)",
++  "fe77313272279594": "Search the board",
++  "6e877b0f8c1cf78e": "Ungrouped",
++  "32e266aeb09259af": [["count"], " linked"],
++  "f65ff0078152b632": "Board controls",
++  "6ba763f7d6164d4f": "Keyboard",
++  "d317f55c5ba28ede": "Mouse and trackpad",
++  "3d4100a88648be13": [["count"], " selected"],
++  "5873b9ad7dd0c649": "Group",
++  "e65c479625a89d8d": "Ungroup",
++  "cdc61fc925e62c34": "Group the selection",
++  "2f087e4a8399a9b4": "Ungroup the selection",
++  "80b91abe32e46507": "Clear the selection",
++  "dd32ac87511a8be4": "Pointer: drag on the board selects",
++  "929c253d3b278914": "Hand: drag on the board pans",
++  "57dab67186a3ad46": "Show these controls",
++  "1dbd12f5b3235848": "Click a card",
++  "3a61d3e4c884259e": "Open its session's window",
++  "78debb25a001812f": "Ctrl- or Cmd-click a card",
++  "d7a9e82df29ac24f": "Open it in the full view",
++  "66446fae6ad92b6d": "Shift-click a card",
++  "1ad6629876691601": "Add it to the selection",
++  "22d3222410519920": "Drag a card onto a card or stack",
++  "0f666744e1a0a5dc": "Group them",
++  "b4fc125db14974cc": "Drag a stack's name or front card",
++  "ae41ab54dc918421": "Move the whole stack",
++  "04dadc62f47b16f9": "Drag on the board",
++  "d9258133bc64fa77": "Select with the pointer, pan with the hand",
++  "f6c3512ea8c9e909": "Space and drag",
++  "b97a61f1ad6faa16": "Pan with either tool",
++  "137ea9d327ecbba7": "Mouse wheel",
++  "19712bf41deca2f4": "Zoom, or pan as set in Labs",
++  "545b5d755962af70": "Two-finger scroll",
++  "986c5cb23b632ee0": "Pan",
++  "155887e3cf42e5fa": "Pinch",
++  "26c2b3f1a0eb84d8": "Zoom",
++  "2317620fc46fbcdf": "Double-click a stack's name",
++  "0bb979c1ec9e8edd": "Rename the topic",
++  "a058403fb19a6312": "Open in full view",
++  "297378ea6a2a9149": "Press E or Enter to open the session's window. Press Tab for the next card.",
++  "a539068cd5a64974": "Fit all sessions (Space)",
++  "e76e87dfccd34b7c": "Board options",
++  "8ec89e07e8acbd8a": "Show topic labels",
++  "265c463f79501b1e": "Session name",
++  "d3099bdf8cc03611": "Restore window",
++  "81d8530121a8304a": "Maximize window",
++  "17ed5227835faf2e": "Pan the board; hold Shift to pan faster",
++  "c437594040a7bd13": "Tap to fit all sessions; hold and drag to pan",
++  "52c2da596e634424": "Select the session nearest the centre, then the next outward",
++  "006269bf6e4b0df3": "Select the previous session, back toward the centre",
++  "49e7d85aa1099621": "Open the selected session's window",
++  "6f8d7abafc59dca4": "Open the selected session in the full view",
++  "30f8742bd9c96032": "Put the front window back into its card",
++  "8d9ef42640a15f34": "Fill the board with the front window, or restore it",
++  "dfc0557599854ede": "Rename the selected session or topic",
++  "392f1fd2f85d6d15": "Go to the next session that needs you",
++  "811b7bbda79fad72": "Go to the previous session that needs you",
++  "b51f28511eb41348": "Zoom to the selection",
++  "6fd3ba01b534cb5f": "Tidy, keeping pinned cards; with Shift, unpin and tidy them too",
++  "2bd93cc71ec59cea": "Pin the selection where it is, or unpin it",
++  "4230b86b4c7ad7d0": "Show or hide topic labels",
++  "ec9e5fe3ea3baeca": "Undo a board edit",
++  "9418cb461d3a9652": "Redo a board edit",
++  "38a4d0c36d05f103": "Select every card",
++  "01098db4169b685e": "Move the selection; hold Shift to move further",
++  "2030c568066d1497": "Board overview (M)",
++  "86ad757d8459746d": "Keep the board overview shown, or only when nothing is in view",
++  "0eff1fbe6f6a3232": [["count"], " more need you"],
++  "ab3eb29c2afd79f9": "Needs input",
++  "0217faf8adeba852": "Request",
++  "19c624b0cac87057": "Next session that needs you",
++  "cf52d6991422a460": "Play a soft chime when a session starts to wait for your input, an approval or a request, in any view. It stays silent while the app's own notification sound is on.",
++  "c65d6f2d2e96a845": "Sound when a session needs you",
++  "16f405dde7ccc0a1": "Quiet",
++  "294897d168ec16d8": "Normal",
++  "1424b3916b6fd99b": "How loud the chime is when a session needs you.",
++  "ac4b1011702b3d9c": "Chime volume",
++  "b7d82557b8ced9f5": "beta graph chime ding alert input approval request",
++  "35e0f540f311fe67": "beta graph chime ding sound loud quiet",
++  "f434f83ffb5dedc5": "On demand",
++  "4de15d5e63a78809": "None",
++  "431f059abb0c7ae8": ["Links shown: ", ["mode"], " (L)"],
++  "8d7e75e9c21047f8": "Show links always, only on activity or focus, or never",
++  "229d9549cdfd23d8": "Classic",
++  "5c63aecb1947677a": "Quiet",
++  "4e275259e609377f": "Graph view link style",
++  "506a64c4a2a2f840": "Grid",
++  "ecd8b79bac43e58d": "Graph view hub layout",
++  "453d205b406a2f2b": "beta graph board links lines edges quiet classic hairline",
++  "d442d37409c0a1df": "beta graph board hub orbit rings grid coordinator layout",
++  "ee7c655081f5748c": "Auto",
++  "7f0bedb33ce73f98": "How the graph view draws links. Classic is dotted. Quiet draws thin lines in their topics' colours that brighten while a message crosses or one of their cards is in focus.",
++  "16e7de7f42d7627f": "Orbit",
++  "9f631faf332fd047": "Lattice",
++  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
+ }
+diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
+index 5e1bb52ce8..4ce7b2c3c3 100644
+--- a/apps/web/src/i18n/translations/ru.json
++++ b/apps/web/src/i18n/translations/ru.json
+@@ -24551,5 +24551,189 @@
+   "cae9a2562d292fb2": "Удаляется при выходе из T3 Connect или смене аккаунта.",
+   "d26940b4c84bc412": "Не удалось выполнить прямое сопряжение",
+   "cf60d69dc03bf548": "Во время сопряжения этот маршрут был изменён или удалён.",
+-  "7fb949a3145125c8": "Сопряжение…"
++  "7fb949a3145125c8": "Сопряжение…",
++  "9373d6b15580e370": "Open graph view",
++  "d63b37238b4c9ead": "Board overview",
++  "2fe00e341924b384": "Reset zoom to 100%",
++  "4a7eafd4c2305023": "Tidy (T); Shift-click also unpins pinned cards",
++  "fe7fae816ab85d4a": ["Tidied ", ["moved"], " · kept ", ["keptPinned"], " pinned"],
++  "50b817840615a5bd": ["Tidied ", ["moved"]],
++  "f56175a9b8bbea7a": ["Nothing to tidy · ", ["keptPinned"], " pinned; Shift+T unpins them"],
++  "bd7d571288ab923e": "Nothing to tidy",
++  "068a1011c54da3ca": "Pinned in place. Press P or use the menu to unpin.",
++  "c39800e7c51b08b7": "Graph view breadcrumb",
++  "240d82e8fee63cc9": "Graph",
++  "8511e992f1dc13e9": "No live sessions",
++  "d01fa0e99314386e": "Pinned, active and working threads appear here as cards.",
++  "f09561046cede33d": "Graph View: Open",
++  "3e0ca71b8f943699": "Zoom",
++  "981938774208dc21": "Pan",
++  "ee5d2178d72ab071": "Graph view scroll wheel",
++  "c4e08d6d1b3cdc3c": "beta graph board canvas zoom pan mouse wheel trackpad",
++  "8621504b403032ee": "Sessions view",
++  "15f5f03f58a86ce7": "List view",
++  "d9a3af81c5423d1c": "Graph view",
++  "6547dc5ee01a1fb5": "Violet",
++  "a9b839232280f087": "Orange",
++  "4161f205b26b786a": "Green",
++  "59743642dce7525d": "Sky",
++  "505bf6aafcc8045c": "Pink",
++  "ac354fdbab95ca12": "Yellow",
++  "80a9bc509baace42": "Blue",
++  "f0e643880bd5ec6a": "Teal",
++  "d98b581ca1a31c75": "Red",
++  "7c840a561bfdb610": "Lime",
++  "c2cb29128044e0d2": "New group",
++  "11ef0d3fd48cd663": "Group selection",
++  "f871bbe3acab5bf4": "Ungroup",
++  "c83302e59dd9c71f": "Settle",
++  "8193bb7925cb9c49": "Unpin position",
++  "30e8d546db983909": "Pin position",
++  "601f7cb67378b610": "Change colour",
++  "4b4347a583a51a97": "Needs you",
++  "54182e3ac0810b4a": "Groups",
++  "f1f55521bea76543": "Board",
++  "7c38362c1049cfc8": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session needs you"],
++        "other": [["count"], " sessions need you"]
++      }
++    ]
++  ],
++  "0f8bf9c96f5dc5c4": [["count"], " active"],
++  "536f22b18be19223": [["count"], " need you"],
++  "7c8917d2c83215d7": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " group"],
++        "other": [["count"], " groups"]
++      }
++    ]
++  ],
++  "d71a89aaece40f6c": "Put each new session on the graph view in a group with sessions that share its topic: first by its title, then by the text-generation model of a connected environment. Groups you set by hand stay as they are.",
++  "8587a01630abde31": "Auto-group new sessions",
++  "6e0f44a87b6ae219": "beta graph board topic group cluster stack",
++  "96009929dc056d4f": "Auto",
++  "14cffe93cf9dcf3b": "What scrolling does on the graph view. Auto zooms with a mouse wheel and pans with a trackpad. Pinch always zooms.",
++  "99c3f6ce6d432f3c": "Regroup with model",
++  "7e3865d3a9dc02a2": "Categorising",
++  "49a3108d60b17635": "Grouping…",
++  "98d8ccfc3090b082": "Model grouping failed: the request did not go through",
++  "5d990c13f4dbf491": "Model grouping failed: the answer could not be read",
++  "3d002df97397178b": [
++    "Grouped by model: ",
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session moved or renamed"],
++        "other": [["count"], " sessions moved or renamed"]
++      }
++    ]
++  ],
++  "7316e487b69f764b": "Close window",
++  "30caa4d6c6d72ca4": "This thread is on an environment this app is not connected to.",
++  "40dddeb2411bd595": "Pointer: drag on the board selects (V)",
++  "a18c83a541b3a1ed": "Hand: drag on the board pans (H)",
++  "48edbcadf9aea1ec": "Board controls (?)",
++  "b9d7f76033e263b8": "Search the board (/)",
++  "fe77313272279594": "Search the board",
++  "6e877b0f8c1cf78e": "Ungrouped",
++  "32e266aeb09259af": [["count"], " linked"],
++  "f65ff0078152b632": "Board controls",
++  "6ba763f7d6164d4f": "Keyboard",
++  "d317f55c5ba28ede": "Mouse and trackpad",
++  "3d4100a88648be13": [["count"], " selected"],
++  "5873b9ad7dd0c649": "Group",
++  "e65c479625a89d8d": "Ungroup",
++  "cdc61fc925e62c34": "Group the selection",
++  "2f087e4a8399a9b4": "Ungroup the selection",
++  "80b91abe32e46507": "Clear the selection",
++  "dd32ac87511a8be4": "Pointer: drag on the board selects",
++  "929c253d3b278914": "Hand: drag on the board pans",
++  "57dab67186a3ad46": "Show these controls",
++  "1dbd12f5b3235848": "Click a card",
++  "3a61d3e4c884259e": "Open its session's window",
++  "78debb25a001812f": "Ctrl- or Cmd-click a card",
++  "d7a9e82df29ac24f": "Open it in the full view",
++  "66446fae6ad92b6d": "Shift-click a card",
++  "1ad6629876691601": "Add it to the selection",
++  "22d3222410519920": "Drag a card onto a card or stack",
++  "0f666744e1a0a5dc": "Group them",
++  "b4fc125db14974cc": "Drag a stack's name or front card",
++  "ae41ab54dc918421": "Move the whole stack",
++  "04dadc62f47b16f9": "Drag on the board",
++  "d9258133bc64fa77": "Select with the pointer, pan with the hand",
++  "f6c3512ea8c9e909": "Space and drag",
++  "b97a61f1ad6faa16": "Pan with either tool",
++  "137ea9d327ecbba7": "Mouse wheel",
++  "19712bf41deca2f4": "Zoom, or pan as set in Labs",
++  "545b5d755962af70": "Two-finger scroll",
++  "986c5cb23b632ee0": "Pan",
++  "155887e3cf42e5fa": "Pinch",
++  "26c2b3f1a0eb84d8": "Zoom",
++  "2317620fc46fbcdf": "Double-click a stack's name",
++  "0bb979c1ec9e8edd": "Rename the topic",
++  "a058403fb19a6312": "Open in full view",
++  "297378ea6a2a9149": "Press E or Enter to open the session's window. Press Tab for the next card.",
++  "a539068cd5a64974": "Fit all sessions (Space)",
++  "e76e87dfccd34b7c": "Board options",
++  "8ec89e07e8acbd8a": "Show topic labels",
++  "265c463f79501b1e": "Session name",
++  "d3099bdf8cc03611": "Restore window",
++  "81d8530121a8304a": "Maximize window",
++  "17ed5227835faf2e": "Pan the board; hold Shift to pan faster",
++  "c437594040a7bd13": "Tap to fit all sessions; hold and drag to pan",
++  "52c2da596e634424": "Select the session nearest the centre, then the next outward",
++  "006269bf6e4b0df3": "Select the previous session, back toward the centre",
++  "49e7d85aa1099621": "Open the selected session's window",
++  "6f8d7abafc59dca4": "Open the selected session in the full view",
++  "30f8742bd9c96032": "Put the front window back into its card",
++  "8d9ef42640a15f34": "Fill the board with the front window, or restore it",
++  "dfc0557599854ede": "Rename the selected session or topic",
++  "392f1fd2f85d6d15": "Go to the next session that needs you",
++  "811b7bbda79fad72": "Go to the previous session that needs you",
++  "b51f28511eb41348": "Zoom to the selection",
++  "6fd3ba01b534cb5f": "Tidy, keeping pinned cards; with Shift, unpin and tidy them too",
++  "2bd93cc71ec59cea": "Pin the selection where it is, or unpin it",
++  "4230b86b4c7ad7d0": "Show or hide topic labels",
++  "ec9e5fe3ea3baeca": "Undo a board edit",
++  "9418cb461d3a9652": "Redo a board edit",
++  "38a4d0c36d05f103": "Select every card",
++  "01098db4169b685e": "Move the selection; hold Shift to move further",
++  "2030c568066d1497": "Board overview (M)",
++  "86ad757d8459746d": "Keep the board overview shown, or only when nothing is in view",
++  "0eff1fbe6f6a3232": [["count"], " more need you"],
++  "ab3eb29c2afd79f9": "Needs input",
++  "0217faf8adeba852": "Request",
++  "19c624b0cac87057": "Next session that needs you",
++  "cf52d6991422a460": "Play a soft chime when a session starts to wait for your input, an approval or a request, in any view. It stays silent while the app's own notification sound is on.",
++  "c65d6f2d2e96a845": "Sound when a session needs you",
++  "16f405dde7ccc0a1": "Quiet",
++  "294897d168ec16d8": "Normal",
++  "1424b3916b6fd99b": "How loud the chime is when a session needs you.",
++  "ac4b1011702b3d9c": "Chime volume",
++  "b7d82557b8ced9f5": "beta graph chime ding alert input approval request",
++  "35e0f540f311fe67": "beta graph chime ding sound loud quiet",
++  "f434f83ffb5dedc5": "On demand",
++  "4de15d5e63a78809": "None",
++  "431f059abb0c7ae8": ["Links shown: ", ["mode"], " (L)"],
++  "8d7e75e9c21047f8": "Show links always, only on activity or focus, or never",
++  "229d9549cdfd23d8": "Classic",
++  "5c63aecb1947677a": "Quiet",
++  "4e275259e609377f": "Graph view link style",
++  "506a64c4a2a2f840": "Grid",
++  "ecd8b79bac43e58d": "Graph view hub layout",
++  "453d205b406a2f2b": "beta graph board links lines edges quiet classic hairline",
++  "d442d37409c0a1df": "beta graph board hub orbit rings grid coordinator layout",
++  "ee7c655081f5748c": "Auto",
++  "7f0bedb33ce73f98": "How the graph view draws links. Classic is dotted. Quiet draws thin lines in their topics' colours that brighten while a message crosses or one of their cards is in focus.",
++  "16e7de7f42d7627f": "Orbit",
++  "9f631faf332fd047": "Lattice",
++  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
+ }
+diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
+index 723ce4cba6..a1b7ce19b1 100644
+--- a/apps/web/src/i18n/translations/sv.json
++++ b/apps/web/src/i18n/translations/sv.json
+@@ -22921,5 +22921,189 @@
+   "cae9a2562d292fb2": "Tas bort när du loggar ut från T3 Connect eller byter konto.",
+   "d26940b4c84bc412": "Det gick inte att parkoppla direkt",
+   "cf60d69dc03bf548": "Den här rutten ändrades eller togs bort under parkopplingen.",
+-  "7fb949a3145125c8": "Parkopplar…"
++  "7fb949a3145125c8": "Parkopplar…",
++  "9373d6b15580e370": "Open graph view",
++  "d63b37238b4c9ead": "Board overview",
++  "2fe00e341924b384": "Reset zoom to 100%",
++  "4a7eafd4c2305023": "Tidy (T); Shift-click also unpins pinned cards",
++  "fe7fae816ab85d4a": ["Tidied ", ["moved"], " · kept ", ["keptPinned"], " pinned"],
++  "50b817840615a5bd": ["Tidied ", ["moved"]],
++  "f56175a9b8bbea7a": ["Nothing to tidy · ", ["keptPinned"], " pinned; Shift+T unpins them"],
++  "bd7d571288ab923e": "Nothing to tidy",
++  "068a1011c54da3ca": "Pinned in place. Press P or use the menu to unpin.",
++  "c39800e7c51b08b7": "Graph view breadcrumb",
++  "240d82e8fee63cc9": "Graph",
++  "8511e992f1dc13e9": "No live sessions",
++  "d01fa0e99314386e": "Pinned, active and working threads appear here as cards.",
++  "f09561046cede33d": "Graph View: Open",
++  "3e0ca71b8f943699": "Zoom",
++  "981938774208dc21": "Pan",
++  "ee5d2178d72ab071": "Graph view scroll wheel",
++  "c4e08d6d1b3cdc3c": "beta graph board canvas zoom pan mouse wheel trackpad",
++  "8621504b403032ee": "Sessions view",
++  "15f5f03f58a86ce7": "List view",
++  "d9a3af81c5423d1c": "Graph view",
++  "6547dc5ee01a1fb5": "Violet",
++  "a9b839232280f087": "Orange",
++  "4161f205b26b786a": "Green",
++  "59743642dce7525d": "Sky",
++  "505bf6aafcc8045c": "Pink",
++  "ac354fdbab95ca12": "Yellow",
++  "80a9bc509baace42": "Blue",
++  "f0e643880bd5ec6a": "Teal",
++  "d98b581ca1a31c75": "Red",
++  "7c840a561bfdb610": "Lime",
++  "c2cb29128044e0d2": "New group",
++  "11ef0d3fd48cd663": "Group selection",
++  "f871bbe3acab5bf4": "Ungroup",
++  "c83302e59dd9c71f": "Settle",
++  "8193bb7925cb9c49": "Unpin position",
++  "30e8d546db983909": "Pin position",
++  "601f7cb67378b610": "Change colour",
++  "4b4347a583a51a97": "Needs you",
++  "54182e3ac0810b4a": "Groups",
++  "f1f55521bea76543": "Board",
++  "7c38362c1049cfc8": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session needs you"],
++        "other": [["count"], " sessions need you"]
++      }
++    ]
++  ],
++  "0f8bf9c96f5dc5c4": [["count"], " active"],
++  "536f22b18be19223": [["count"], " need you"],
++  "7c8917d2c83215d7": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " group"],
++        "other": [["count"], " groups"]
++      }
++    ]
++  ],
++  "d71a89aaece40f6c": "Put each new session on the graph view in a group with sessions that share its topic: first by its title, then by the text-generation model of a connected environment. Groups you set by hand stay as they are.",
++  "8587a01630abde31": "Auto-group new sessions",
++  "6e0f44a87b6ae219": "beta graph board topic group cluster stack",
++  "96009929dc056d4f": "Auto",
++  "14cffe93cf9dcf3b": "What scrolling does on the graph view. Auto zooms with a mouse wheel and pans with a trackpad. Pinch always zooms.",
++  "99c3f6ce6d432f3c": "Regroup with model",
++  "7e3865d3a9dc02a2": "Categorising",
++  "49a3108d60b17635": "Grouping…",
++  "98d8ccfc3090b082": "Model grouping failed: the request did not go through",
++  "5d990c13f4dbf491": "Model grouping failed: the answer could not be read",
++  "3d002df97397178b": [
++    "Grouped by model: ",
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session moved or renamed"],
++        "other": [["count"], " sessions moved or renamed"]
++      }
++    ]
++  ],
++  "7316e487b69f764b": "Close window",
++  "30caa4d6c6d72ca4": "This thread is on an environment this app is not connected to.",
++  "40dddeb2411bd595": "Pointer: drag on the board selects (V)",
++  "a18c83a541b3a1ed": "Hand: drag on the board pans (H)",
++  "48edbcadf9aea1ec": "Board controls (?)",
++  "b9d7f76033e263b8": "Search the board (/)",
++  "fe77313272279594": "Search the board",
++  "6e877b0f8c1cf78e": "Ungrouped",
++  "32e266aeb09259af": [["count"], " linked"],
++  "f65ff0078152b632": "Board controls",
++  "6ba763f7d6164d4f": "Keyboard",
++  "d317f55c5ba28ede": "Mouse and trackpad",
++  "3d4100a88648be13": [["count"], " selected"],
++  "5873b9ad7dd0c649": "Group",
++  "e65c479625a89d8d": "Ungroup",
++  "cdc61fc925e62c34": "Group the selection",
++  "2f087e4a8399a9b4": "Ungroup the selection",
++  "80b91abe32e46507": "Clear the selection",
++  "dd32ac87511a8be4": "Pointer: drag on the board selects",
++  "929c253d3b278914": "Hand: drag on the board pans",
++  "57dab67186a3ad46": "Show these controls",
++  "1dbd12f5b3235848": "Click a card",
++  "3a61d3e4c884259e": "Open its session's window",
++  "78debb25a001812f": "Ctrl- or Cmd-click a card",
++  "d7a9e82df29ac24f": "Open it in the full view",
++  "66446fae6ad92b6d": "Shift-click a card",
++  "1ad6629876691601": "Add it to the selection",
++  "22d3222410519920": "Drag a card onto a card or stack",
++  "0f666744e1a0a5dc": "Group them",
++  "b4fc125db14974cc": "Drag a stack's name or front card",
++  "ae41ab54dc918421": "Move the whole stack",
++  "04dadc62f47b16f9": "Drag on the board",
++  "d9258133bc64fa77": "Select with the pointer, pan with the hand",
++  "f6c3512ea8c9e909": "Space and drag",
++  "b97a61f1ad6faa16": "Pan with either tool",
++  "137ea9d327ecbba7": "Mouse wheel",
++  "19712bf41deca2f4": "Zoom, or pan as set in Labs",
++  "545b5d755962af70": "Two-finger scroll",
++  "986c5cb23b632ee0": "Pan",
++  "155887e3cf42e5fa": "Pinch",
++  "26c2b3f1a0eb84d8": "Zoom",
++  "2317620fc46fbcdf": "Double-click a stack's name",
++  "0bb979c1ec9e8edd": "Rename the topic",
++  "a058403fb19a6312": "Open in full view",
++  "297378ea6a2a9149": "Press E or Enter to open the session's window. Press Tab for the next card.",
++  "a539068cd5a64974": "Fit all sessions (Space)",
++  "e76e87dfccd34b7c": "Board options",
++  "8ec89e07e8acbd8a": "Show topic labels",
++  "265c463f79501b1e": "Session name",
++  "d3099bdf8cc03611": "Restore window",
++  "81d8530121a8304a": "Maximize window",
++  "17ed5227835faf2e": "Pan the board; hold Shift to pan faster",
++  "c437594040a7bd13": "Tap to fit all sessions; hold and drag to pan",
++  "52c2da596e634424": "Select the session nearest the centre, then the next outward",
++  "006269bf6e4b0df3": "Select the previous session, back toward the centre",
++  "49e7d85aa1099621": "Open the selected session's window",
++  "6f8d7abafc59dca4": "Open the selected session in the full view",
++  "30f8742bd9c96032": "Put the front window back into its card",
++  "8d9ef42640a15f34": "Fill the board with the front window, or restore it",
++  "dfc0557599854ede": "Rename the selected session or topic",
++  "392f1fd2f85d6d15": "Go to the next session that needs you",
++  "811b7bbda79fad72": "Go to the previous session that needs you",
++  "b51f28511eb41348": "Zoom to the selection",
++  "6fd3ba01b534cb5f": "Tidy, keeping pinned cards; with Shift, unpin and tidy them too",
++  "2bd93cc71ec59cea": "Pin the selection where it is, or unpin it",
++  "4230b86b4c7ad7d0": "Show or hide topic labels",
++  "ec9e5fe3ea3baeca": "Undo a board edit",
++  "9418cb461d3a9652": "Redo a board edit",
++  "38a4d0c36d05f103": "Select every card",
++  "01098db4169b685e": "Move the selection; hold Shift to move further",
++  "2030c568066d1497": "Board overview (M)",
++  "86ad757d8459746d": "Keep the board overview shown, or only when nothing is in view",
++  "0eff1fbe6f6a3232": [["count"], " more need you"],
++  "ab3eb29c2afd79f9": "Needs input",
++  "0217faf8adeba852": "Request",
++  "19c624b0cac87057": "Next session that needs you",
++  "cf52d6991422a460": "Play a soft chime when a session starts to wait for your input, an approval or a request, in any view. It stays silent while the app's own notification sound is on.",
++  "c65d6f2d2e96a845": "Sound when a session needs you",
++  "16f405dde7ccc0a1": "Quiet",
++  "294897d168ec16d8": "Normal",
++  "1424b3916b6fd99b": "How loud the chime is when a session needs you.",
++  "ac4b1011702b3d9c": "Chime volume",
++  "b7d82557b8ced9f5": "beta graph chime ding alert input approval request",
++  "35e0f540f311fe67": "beta graph chime ding sound loud quiet",
++  "f434f83ffb5dedc5": "On demand",
++  "4de15d5e63a78809": "None",
++  "431f059abb0c7ae8": ["Links shown: ", ["mode"], " (L)"],
++  "8d7e75e9c21047f8": "Show links always, only on activity or focus, or never",
++  "229d9549cdfd23d8": "Classic",
++  "5c63aecb1947677a": "Quiet",
++  "4e275259e609377f": "Graph view link style",
++  "506a64c4a2a2f840": "Grid",
++  "ecd8b79bac43e58d": "Graph view hub layout",
++  "453d205b406a2f2b": "beta graph board links lines edges quiet classic hairline",
++  "d442d37409c0a1df": "beta graph board hub orbit rings grid coordinator layout",
++  "ee7c655081f5748c": "Auto",
++  "7f0bedb33ce73f98": "How the graph view draws links. Classic is dotted. Quiet draws thin lines in their topics' colours that brighten while a message crosses or one of their cards is in focus.",
++  "16e7de7f42d7627f": "Orbit",
++  "9f631faf332fd047": "Lattice",
++  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
+ }
+diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
+index e20c5c1191..65dc61ed16 100644
+--- a/apps/web/src/i18n/translations/zh.json
++++ b/apps/web/src/i18n/translations/zh.json
+@@ -21514,5 +21514,189 @@
+   "cae9a2562d292fb2": "退出 T3 Connect 或切换账号时会被移除。",
+   "d26940b4c84bc412": "无法直接配对",
+   "cf60d69dc03bf548": "配对期间，此线路已更改或移除。",
+-  "7fb949a3145125c8": "正在配对…"
++  "7fb949a3145125c8": "正在配对…",
++  "9373d6b15580e370": "Open graph view",
++  "d63b37238b4c9ead": "Board overview",
++  "2fe00e341924b384": "Reset zoom to 100%",
++  "4a7eafd4c2305023": "Tidy (T); Shift-click also unpins pinned cards",
++  "fe7fae816ab85d4a": ["Tidied ", ["moved"], " · kept ", ["keptPinned"], " pinned"],
++  "50b817840615a5bd": ["Tidied ", ["moved"]],
++  "f56175a9b8bbea7a": ["Nothing to tidy · ", ["keptPinned"], " pinned; Shift+T unpins them"],
++  "bd7d571288ab923e": "Nothing to tidy",
++  "068a1011c54da3ca": "Pinned in place. Press P or use the menu to unpin.",
++  "c39800e7c51b08b7": "Graph view breadcrumb",
++  "240d82e8fee63cc9": "Graph",
++  "8511e992f1dc13e9": "No live sessions",
++  "d01fa0e99314386e": "Pinned, active and working threads appear here as cards.",
++  "f09561046cede33d": "Graph View: Open",
++  "3e0ca71b8f943699": "Zoom",
++  "981938774208dc21": "Pan",
++  "ee5d2178d72ab071": "Graph view scroll wheel",
++  "c4e08d6d1b3cdc3c": "beta graph board canvas zoom pan mouse wheel trackpad",
++  "8621504b403032ee": "Sessions view",
++  "15f5f03f58a86ce7": "List view",
++  "d9a3af81c5423d1c": "Graph view",
++  "6547dc5ee01a1fb5": "Violet",
++  "a9b839232280f087": "Orange",
++  "4161f205b26b786a": "Green",
++  "59743642dce7525d": "Sky",
++  "505bf6aafcc8045c": "Pink",
++  "ac354fdbab95ca12": "Yellow",
++  "80a9bc509baace42": "Blue",
++  "f0e643880bd5ec6a": "Teal",
++  "d98b581ca1a31c75": "Red",
++  "7c840a561bfdb610": "Lime",
++  "c2cb29128044e0d2": "New group",
++  "11ef0d3fd48cd663": "Group selection",
++  "f871bbe3acab5bf4": "Ungroup",
++  "c83302e59dd9c71f": "Settle",
++  "8193bb7925cb9c49": "Unpin position",
++  "30e8d546db983909": "Pin position",
++  "601f7cb67378b610": "Change colour",
++  "4b4347a583a51a97": "Needs you",
++  "54182e3ac0810b4a": "Groups",
++  "f1f55521bea76543": "Board",
++  "7c38362c1049cfc8": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session needs you"],
++        "other": [["count"], " sessions need you"]
++      }
++    ]
++  ],
++  "0f8bf9c96f5dc5c4": [["count"], " active"],
++  "536f22b18be19223": [["count"], " need you"],
++  "7c8917d2c83215d7": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " group"],
++        "other": [["count"], " groups"]
++      }
++    ]
++  ],
++  "d71a89aaece40f6c": "Put each new session on the graph view in a group with sessions that share its topic: first by its title, then by the text-generation model of a connected environment. Groups you set by hand stay as they are.",
++  "8587a01630abde31": "Auto-group new sessions",
++  "6e0f44a87b6ae219": "beta graph board topic group cluster stack",
++  "96009929dc056d4f": "Auto",
++  "14cffe93cf9dcf3b": "What scrolling does on the graph view. Auto zooms with a mouse wheel and pans with a trackpad. Pinch always zooms.",
++  "99c3f6ce6d432f3c": "Regroup with model",
++  "7e3865d3a9dc02a2": "Categorising",
++  "49a3108d60b17635": "Grouping…",
++  "98d8ccfc3090b082": "Model grouping failed: the request did not go through",
++  "5d990c13f4dbf491": "Model grouping failed: the answer could not be read",
++  "3d002df97397178b": [
++    "Grouped by model: ",
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " session moved or renamed"],
++        "other": [["count"], " sessions moved or renamed"]
++      }
++    ]
++  ],
++  "7316e487b69f764b": "Close window",
++  "30caa4d6c6d72ca4": "This thread is on an environment this app is not connected to.",
++  "40dddeb2411bd595": "Pointer: drag on the board selects (V)",
++  "a18c83a541b3a1ed": "Hand: drag on the board pans (H)",
++  "48edbcadf9aea1ec": "Board controls (?)",
++  "b9d7f76033e263b8": "Search the board (/)",
++  "fe77313272279594": "Search the board",
++  "6e877b0f8c1cf78e": "Ungrouped",
++  "32e266aeb09259af": [["count"], " linked"],
++  "f65ff0078152b632": "Board controls",
++  "6ba763f7d6164d4f": "Keyboard",
++  "d317f55c5ba28ede": "Mouse and trackpad",
++  "3d4100a88648be13": [["count"], " selected"],
++  "5873b9ad7dd0c649": "Group",
++  "e65c479625a89d8d": "Ungroup",
++  "cdc61fc925e62c34": "Group the selection",
++  "2f087e4a8399a9b4": "Ungroup the selection",
++  "80b91abe32e46507": "Clear the selection",
++  "dd32ac87511a8be4": "Pointer: drag on the board selects",
++  "929c253d3b278914": "Hand: drag on the board pans",
++  "57dab67186a3ad46": "Show these controls",
++  "1dbd12f5b3235848": "Click a card",
++  "3a61d3e4c884259e": "Open its session's window",
++  "78debb25a001812f": "Ctrl- or Cmd-click a card",
++  "d7a9e82df29ac24f": "Open it in the full view",
++  "66446fae6ad92b6d": "Shift-click a card",
++  "1ad6629876691601": "Add it to the selection",
++  "22d3222410519920": "Drag a card onto a card or stack",
++  "0f666744e1a0a5dc": "Group them",
++  "b4fc125db14974cc": "Drag a stack's name or front card",
++  "ae41ab54dc918421": "Move the whole stack",
++  "04dadc62f47b16f9": "Drag on the board",
++  "d9258133bc64fa77": "Select with the pointer, pan with the hand",
++  "f6c3512ea8c9e909": "Space and drag",
++  "b97a61f1ad6faa16": "Pan with either tool",
++  "137ea9d327ecbba7": "Mouse wheel",
++  "19712bf41deca2f4": "Zoom, or pan as set in Labs",
++  "545b5d755962af70": "Two-finger scroll",
++  "986c5cb23b632ee0": "Pan",
++  "155887e3cf42e5fa": "Pinch",
++  "26c2b3f1a0eb84d8": "Zoom",
++  "2317620fc46fbcdf": "Double-click a stack's name",
++  "0bb979c1ec9e8edd": "Rename the topic",
++  "a058403fb19a6312": "Open in full view",
++  "297378ea6a2a9149": "Press E or Enter to open the session's window. Press Tab for the next card.",
++  "a539068cd5a64974": "Fit all sessions (Space)",
++  "e76e87dfccd34b7c": "Board options",
++  "8ec89e07e8acbd8a": "Show topic labels",
++  "265c463f79501b1e": "Session name",
++  "d3099bdf8cc03611": "Restore window",
++  "81d8530121a8304a": "Maximize window",
++  "17ed5227835faf2e": "Pan the board; hold Shift to pan faster",
++  "c437594040a7bd13": "Tap to fit all sessions; hold and drag to pan",
++  "52c2da596e634424": "Select the session nearest the centre, then the next outward",
++  "006269bf6e4b0df3": "Select the previous session, back toward the centre",
++  "49e7d85aa1099621": "Open the selected session's window",
++  "6f8d7abafc59dca4": "Open the selected session in the full view",
++  "30f8742bd9c96032": "Put the front window back into its card",
++  "8d9ef42640a15f34": "Fill the board with the front window, or restore it",
++  "dfc0557599854ede": "Rename the selected session or topic",
++  "392f1fd2f85d6d15": "Go to the next session that needs you",
++  "811b7bbda79fad72": "Go to the previous session that needs you",
++  "b51f28511eb41348": "Zoom to the selection",
++  "6fd3ba01b534cb5f": "Tidy, keeping pinned cards; with Shift, unpin and tidy them too",
++  "2bd93cc71ec59cea": "Pin the selection where it is, or unpin it",
++  "4230b86b4c7ad7d0": "Show or hide topic labels",
++  "ec9e5fe3ea3baeca": "Undo a board edit",
++  "9418cb461d3a9652": "Redo a board edit",
++  "38a4d0c36d05f103": "Select every card",
++  "01098db4169b685e": "Move the selection; hold Shift to move further",
++  "2030c568066d1497": "Board overview (M)",
++  "86ad757d8459746d": "Keep the board overview shown, or only when nothing is in view",
++  "0eff1fbe6f6a3232": [["count"], " more need you"],
++  "ab3eb29c2afd79f9": "Needs input",
++  "0217faf8adeba852": "Request",
++  "19c624b0cac87057": "Next session that needs you",
++  "cf52d6991422a460": "Play a soft chime when a session starts to wait for your input, an approval or a request, in any view. It stays silent while the app's own notification sound is on.",
++  "c65d6f2d2e96a845": "Sound when a session needs you",
++  "16f405dde7ccc0a1": "Quiet",
++  "294897d168ec16d8": "Normal",
++  "1424b3916b6fd99b": "How loud the chime is when a session needs you.",
++  "ac4b1011702b3d9c": "Chime volume",
++  "b7d82557b8ced9f5": "beta graph chime ding alert input approval request",
++  "35e0f540f311fe67": "beta graph chime ding sound loud quiet",
++  "f434f83ffb5dedc5": "On demand",
++  "4de15d5e63a78809": "None",
++  "431f059abb0c7ae8": ["Links shown: ", ["mode"], " (L)"],
++  "8d7e75e9c21047f8": "Show links always, only on activity or focus, or never",
++  "229d9549cdfd23d8": "Classic",
++  "5c63aecb1947677a": "Quiet",
++  "4e275259e609377f": "Graph view link style",
++  "506a64c4a2a2f840": "Grid",
++  "ecd8b79bac43e58d": "Graph view hub layout",
++  "453d205b406a2f2b": "beta graph board links lines edges quiet classic hairline",
++  "d442d37409c0a1df": "beta graph board hub orbit rings grid coordinator layout",
++  "ee7c655081f5748c": "Auto",
++  "7f0bedb33ce73f98": "How the graph view draws links. Classic is dotted. Quiet draws thin lines in their topics' colours that brighten while a message crosses or one of their cards is in focus.",
++  "16e7de7f42d7627f": "Orbit",
++  "9f631faf332fd047": "Lattice",
++  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
+ }
+diff --git a/apps/web/src/index.css b/apps/web/src/index.css
+index b8c614ba2d..4b13185125 100644
+--- a/apps/web/src/index.css
++++ b/apps/web/src/index.css
+@@ -261,6 +261,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+   --color-success-foreground: var(--success-foreground);
+   --color-success: var(--success);
+   --color-thread-group: var(--thread-group);
++  --color-graph-hue: var(--graph-hue);
++  --color-needs-you: var(--needs-you);
+   --color-diff-addition: var(--diff-addition);
+   --color-diff-deletion: var(--diff-deletion);
+   --color-diff-addition-foreground: var(--diff-addition-foreground);
+@@ -1266,6 +1268,19 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+   --guest-surface: color-mix(in srgb, var(--guest) 14%, var(--message-surface));
+   --success: var(--color-emerald-500);
+   --thread-group: var(--color-teal-700);
++  /* A session waiting for the user's input, as the sidebar's Input status shows it. */
++  --needs-you: var(--color-indigo-600);
++  /* Graph view group hues: one pool, legible as an edge, a tint, a dot and a minimap fill. */
++  --graph-hue-0: var(--color-violet-500);
++  --graph-hue-1: var(--color-orange-500);
++  --graph-hue-2: var(--color-emerald-500);
++  --graph-hue-3: var(--color-sky-500);
++  --graph-hue-4: var(--color-pink-500);
++  --graph-hue-5: var(--color-amber-600);
++  --graph-hue-6: var(--color-blue-500);
++  --graph-hue-7: var(--color-teal-500);
++  --graph-hue-8: var(--color-red-500);
++  --graph-hue-9: var(--color-lime-600);
+   --success-foreground: var(--color-emerald-700);
+   --warning: var(--color-amber-500);
+   --warning-foreground: var(--color-amber-700);
+@@ -1323,6 +1338,17 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+     --guest-foreground: var(--color-fuchsia-300);
+     --success-foreground: var(--color-emerald-400);
+     --thread-group: var(--color-teal-300);
++    --needs-you: var(--color-indigo-300);
++    --graph-hue-0: var(--color-violet-400);
++    --graph-hue-1: var(--color-orange-400);
++    --graph-hue-2: var(--color-emerald-400);
++    --graph-hue-3: var(--color-sky-400);
++    --graph-hue-4: var(--color-pink-400);
++    --graph-hue-5: var(--color-amber-400);
++    --graph-hue-6: var(--color-blue-400);
++    --graph-hue-7: var(--color-teal-400);
++    --graph-hue-8: var(--color-red-400);
++    --graph-hue-9: var(--color-lime-400);
+     --warning-foreground: var(--color-amber-400);
+     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
+     --update-foreground: var(--color-blue-400);
+diff --git a/apps/web/src/routeTree.gen.ts b/apps/web/src/routeTree.gen.ts
+index adae0ab091..14f184e1af 100644
+--- a/apps/web/src/routeTree.gen.ts
++++ b/apps/web/src/routeTree.gen.ts
+@@ -24,6 +24,7 @@ import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
+ import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
+ import { Route as ChatNewRouteImport } from './routes/_chat.new'
+ import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
++import { Route as ChatGraphRouteImport } from './routes/_chat.graph'
+ import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
+ import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
+ import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
+@@ -131,6 +132,11 @@ const ChatIssuesRoute = ChatIssuesRouteImport.update({
+   path: '/issues',
+   getParentRoute: () => ChatRoute,
+ } as any)
++const ChatGraphRoute = ChatGraphRouteImport.update({
++  id: '/graph',
++  path: '/graph',
++  getParentRoute: () => ChatRoute,
++} as any)
+ const ThreadsEnvironmentIdThreadIdRoute =
+   ThreadsEnvironmentIdThreadIdRouteImport.update({
+     id: '/threads/$environmentId/$threadId',
+@@ -309,6 +315,7 @@ export interface FileRoutesByFullPath {
+   '/guest': typeof GuestRoute
+   '/pair': typeof PairRoute
+   '/welcome': typeof WelcomeRoute
++  '/graph': typeof ChatGraphRoute
+   '/issues': typeof ChatIssuesRoute
+   '/new': typeof ChatNewRoute
+   '/pull-requests': typeof ChatPullRequestsRoute
+@@ -356,6 +363,7 @@ export interface FileRoutesByTo {
+   '/guest': typeof GuestRoute
+   '/pair': typeof PairRoute
+   '/welcome': typeof WelcomeRoute
++  '/graph': typeof ChatGraphRoute
+   '/issues': typeof ChatIssuesRoute
+   '/new': typeof ChatNewRoute
+   '/pull-requests': typeof ChatPullRequestsRoute
+@@ -406,6 +414,7 @@ export interface FileRoutesById {
+   '/guest': typeof GuestRoute
+   '/pair': typeof PairRoute
+   '/welcome': typeof WelcomeRoute
++  '/_chat/graph': typeof ChatGraphRoute
+   '/_chat/issues': typeof ChatIssuesRoute
+   '/_chat/new': typeof ChatNewRoute
+   '/_chat/pull-requests': typeof ChatPullRequestsRoute
+@@ -457,6 +466,7 @@ export interface FileRouteTypes {
+     | '/guest'
+     | '/pair'
+     | '/welcome'
++    | '/graph'
+     | '/issues'
+     | '/new'
+     | '/pull-requests'
+@@ -504,6 +514,7 @@ export interface FileRouteTypes {
+     | '/guest'
+     | '/pair'
+     | '/welcome'
++    | '/graph'
+     | '/issues'
+     | '/new'
+     | '/pull-requests'
+@@ -553,6 +564,7 @@ export interface FileRouteTypes {
+     | '/guest'
+     | '/pair'
+     | '/welcome'
++    | '/_chat/graph'
+     | '/_chat/issues'
+     | '/_chat/new'
+     | '/_chat/pull-requests'
+@@ -714,6 +726,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof ChatIssuesRouteImport
+       parentRoute: typeof ChatRoute
+     }
++    '/_chat/graph': {
++      id: '/_chat/graph'
++      path: '/graph'
++      fullPath: '/graph'
++      preLoaderRoute: typeof ChatGraphRouteImport
++      parentRoute: typeof ChatRoute
++    }
+     '/threads/$environmentId/$threadId': {
+       id: '/threads/$environmentId/$threadId'
+       path: '/threads/$environmentId/$threadId'
+@@ -1008,6 +1027,7 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
+ )
+ 
+ interface ChatRouteChildren {
++  ChatGraphRoute: typeof ChatGraphRoute
+   ChatIssuesRoute: typeof ChatIssuesRoute
+   ChatNewRoute: typeof ChatNewRoute
+   ChatPullRequestsRoute: typeof ChatPullRequestsRoute
+@@ -1021,6 +1041,7 @@ interface ChatRouteChildren {
+ }
+ 
+ const ChatRouteChildren: ChatRouteChildren = {
++  ChatGraphRoute: ChatGraphRoute,
+   ChatIssuesRoute: ChatIssuesRoute,
+   ChatNewRoute: ChatNewRoute,
+   ChatPullRequestsRoute: ChatPullRequestsRoute,
+diff --git a/apps/web/src/routes/_chat.tsx b/apps/web/src/routes/_chat.tsx
+index c65ed39028..a040a237d7 100644
+--- a/apps/web/src/routes/_chat.tsx
++++ b/apps/web/src/routes/_chat.tsx
+@@ -1,6 +1,9 @@
+ import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
+ 
++import { scopedThreadKey } from "@t3tools/client-runtime/environment";
++
+ import { ThreadRouteView } from "../components/ThreadRouteView";
++import { GraphNeedsYouWatcher } from "../components/graph/GraphNeedsYouWatcher";
+ import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
+ import { isAppModalPage } from "../components/sidebar/mainAppLocation";
+ import { SidebarInset } from "../components/ui/sidebar";
+@@ -26,6 +29,11 @@ function ChatRouteLayout() {
+       )}
+       {modalOpen ? <Outlet /> : null}
+       <GlobalVoiceInputIndicator hidden={modalOpen} />
++      <GraphNeedsYouWatcher
++        shownThreadKey={
++          shownTarget?.kind === "server" ? scopedThreadKey(shownTarget.threadRef) : null
++        }
++      />
+     </>
+   );
+ }
+diff --git a/apps/web/src/shortcuts/commandPaletteCommands.ts b/apps/web/src/shortcuts/commandPaletteCommands.ts
+index 43359d2f35..7ff0621802 100644
+--- a/apps/web/src/shortcuts/commandPaletteCommands.ts
++++ b/apps/web/src/shortcuts/commandPaletteCommands.ts
+@@ -115,6 +115,12 @@ export function installCommandPaletteCommands(
+         dispatchCommandPalette({ _tag: "SetOpen", open: false });
+         void router.navigate({ to: "/usage" });
+       },
++      "graph.open": (event) => {
++        consume(event);
++        if (event.repeat) return;
++        dispatchCommandPalette({ _tag: "SetOpen", open: false });
++        void router.navigate({ to: "/graph" });
++      },
+       "commandPalette.toggle": toggleOverlay("commandPalette.toggle"),
+       "filePicker.toggle": toggleOverlay("filePicker.toggle"),
+       "projectSearch.toggle": toggleOverlay("projectSearch.toggle"),
+diff --git a/apps/web/src/state/orchestration.ts b/apps/web/src/state/orchestration.ts
+index e8ff5d1277..8e978c34d5 100644
+--- a/apps/web/src/state/orchestration.ts
++++ b/apps/web/src/state/orchestration.ts
+@@ -13,3 +13,8 @@ export const threadTitlesRead = createEnvironmentRpcCommand(connectionAtomRuntim
+   label: "environment-data:orchestration:thread-titles-read",
+   tag: ORCHESTRATION_V2_WS_METHODS.getThreadTitles,
+ });
++
++export const threadProjectionRead = createEnvironmentRpcCommand(connectionAtomRuntime, {
++  label: "environment-data:orchestration:thread-projection-read",
++  tag: ORCHESTRATION_V2_WS_METHODS.getThreadProjection,
++});
+diff --git a/apps/web/src/threadNotifications.test.ts b/apps/web/src/threadNotifications.test.ts
+index 47772d6168..7bf75f660e 100644
+--- a/apps/web/src/threadNotifications.test.ts
++++ b/apps/web/src/threadNotifications.test.ts
+@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
+ 
+ const SOUND_SECONDS = 0.6;
+ 
+-const audio = { currentTime: 0, started: 0 };
++const audio = { currentTime: 0, started: 0, gains: [] as number[] };
+ 
+ class FakeAudioContext {
+   state = "running";
+@@ -16,10 +16,21 @@ class FakeAudioContext {
+   decodeAudioData() {
+     return Promise.resolve({ duration: SOUND_SECONDS });
+   }
++  createGain() {
++    return {
++      gain: { value: 1 },
++      connect<T>(next: T) {
++        audio.gains.push(this.gain.value);
++        return next;
++      },
++    };
++  }
+   createBufferSource() {
+     return {
+       buffer: null,
+-      connect() {},
++      connect<T>(next: T) {
++        return next;
++      },
+       start() {
+         audio.started += 1;
+       },
+@@ -37,6 +48,7 @@ beforeEach(() => {
+   vi.resetModules();
+   audio.currentTime = 0;
+   audio.started = 0;
++  audio.gains = [];
+   vi.stubGlobal("AudioContext", FakeAudioContext);
+   vi.stubGlobal(
+     "fetch",
+@@ -57,5 +69,13 @@ describe("playNotificationSound", () => {
+     await playNotificationSound("input", () => true);
+     expect(fetch).toHaveBeenCalledTimes(2);
+     expect(audio.started).toBe(2);
++    expect(audio.gains).toEqual([]);
++  });
++
++  it("plays through a gain at the volume asked for", async () => {
++    const { playNotificationSound } = await loadUnlocked();
++    await playNotificationSound("input", () => true, 0.35);
++    expect(audio.started).toBe(1);
++    expect(audio.gains).toEqual([0.35]);
+   });
+ });
+diff --git a/apps/web/src/threadNotifications.ts b/apps/web/src/threadNotifications.ts
+index 0267fdf01e..d741fac622 100644
+--- a/apps/web/src/threadNotifications.ts
++++ b/apps/web/src/threadNotifications.ts
+@@ -116,6 +116,7 @@ export function unlockNotificationAudio() {
+ export async function playNotificationSound(
+   kind: "completion" | "input",
+   shouldPlay: () => boolean,
++  volume = 1,
+ ) {
+   if (!audioContext || audioContext.state !== "running") return;
+   const context = audioContext;
+@@ -127,7 +128,13 @@ export async function playNotificationSound(
+     if (context.currentTime < (playingUntil.get(url) ?? 0)) return;
+     const source = context.createBufferSource();
+     source.buffer = decoded;
+-    source.connect(context.destination);
++    if (volume === 1) {
++      source.connect(context.destination);
++    } else {
++      const gain = context.createGain();
++      gain.gain.value = volume;
++      source.connect(gain).connect(context.destination);
++    }
+     source.start();
+     playingUntil.set(url, context.currentTime + decoded.duration);
+   } catch {
+diff --git a/apps/web/test/browserSetup.ts b/apps/web/test/browserSetup.ts
+index f6338eb8fa..43ac46be3c 100644
+--- a/apps/web/test/browserSetup.ts
++++ b/apps/web/test/browserSetup.ts
+@@ -11,6 +11,8 @@ declare module "vite-plus/test/browser" {
+     pointerDown: () => Promise<void>;
+     /** Defined in vite.config.ts. Releases the primary button. */
+     pointerUp: () => Promise<void>;
++    /** Defined in vite.config.ts. Moves Playwright's mouse to a viewport point in `steps` moves. */
++    pointerMove: (x: number, y: number, steps?: number) => Promise<void>;
+   }
+ }
+ 
+diff --git a/apps/web/test/fakeEnvironment.ts b/apps/web/test/fakeEnvironment.ts
+index 0426d78510..7e7cb04e89 100644
+--- a/apps/web/test/fakeEnvironment.ts
++++ b/apps/web/test/fakeEnvironment.ts
+@@ -409,6 +409,7 @@ let pendingDispatches: Array<{
+   readonly reply: Deferred.Deferred<never, OrchestrationV2DispatchCommandError>;
+ }> = [];
+ let sequence = 1;
++let threadSnapshotGate: Promise<void> | null = null;
+ const configSnapshot = () => ({
+   version: 1 as const,
+   type: "snapshot" as const,
+@@ -505,7 +506,8 @@ const handlers: Record<string, (input: never) => unknown> = {
+   [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: { readonly threadId: ThreadId }) => {
+     const thread = threads.find((candidate) => candidate.id === input.threadId);
+     if (!thread) return Stream.never;
+-    return subscribe<OrchestrationV2ThreadStreamItem>(
++    const gate = threadSnapshotGate;
++    const stream = subscribe<OrchestrationV2ThreadStreamItem>(
+       [
+         { kind: "snapshot", snapshotSequence: sequence, projection: projectionOf(thread) },
+         { kind: "synchronized" },
+@@ -519,6 +521,9 @@ const handlers: Record<string, (input: never) => unknown> = {
+         };
+       },
+     );
++    return gate === null
++      ? stream
++      : Stream.unwrap(Effect.promise(() => gate).pipe(Effect.as(stream)));
+   },
+   [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input: { readonly threadId: ThreadId }) => {
+     const rootOf = (thread: FakeThread) => parentOf(thread) ?? thread.id;
+@@ -669,6 +674,22 @@ export function installFakeEnvironment(
+   };
+ }
+ 
++/**
++ * Holds every thread subscription opened from now on until `release`, as a slow server does: the
++ * thread's shell is known, its items arrive later.
++ */
++export function holdThreadSnapshots(): { readonly release: () => void } & Disposable {
++  let release = () => {};
++  threadSnapshotGate = new Promise<void>((resolve) => {
++    release = resolve;
++  });
++  const releaseAll = () => {
++    threadSnapshotGate = null;
++    release();
++  };
++  return { release: releaseAll, [Symbol.dispose]: releaseAll };
++}
++
+ /** Answers the oldest unanswered command with the server's rejection. */
+ export async function rejectPendingCommand(message: string): Promise<void> {
+   const pending = pendingDispatches.shift();
+@@ -685,6 +706,11 @@ export async function rejectPendingCommand(message: string): Promise<void> {
+   );
+ }
+ 
++/** Whether the app holds the thread's detail subscription open. */
++export function hasThreadSubscription(threadId: ThreadId): boolean {
++  return threadSubscribers.has(threadId);
++}
++
+ /** Commands the app dispatched to the environment, oldest first. */
+ export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
+   return dispatched;
+diff --git a/apps/web/vite.config.ts b/apps/web/vite.config.ts
+index 3adba44b4e..bdc102fc85 100644
+--- a/apps/web/vite.config.ts
++++ b/apps/web/vite.config.ts
+@@ -175,6 +175,16 @@ const browserTestProject = {
+         pointerUp: async ({ page }) => {
+           await page.mouse.up();
+         },
++        // A held drag as a run of real moves, so hover and drag code see what a hand makes.
++        pointerMove: async ({ page, frame }, x: number, y: number, steps?: number) => {
++          const testFrame = await frame();
++          const box = await (await testFrame.frameElement()).boundingBox();
++          const width = await testFrame.evaluate(() => window.innerWidth);
++          const scale = box && width > 0 ? box.width / width : 1;
++          await page.mouse.move((box?.x ?? 0) + x * scale, (box?.y ?? 0) + y * scale, {
++            steps: steps ?? 1,
++          });
++        },
+       },
+     },
+   },
+diff --git a/knip.jsonc b/knip.jsonc
+index 063b4e8e95..51a75f2c20 100644
+--- a/knip.jsonc
++++ b/knip.jsonc
+@@ -107,7 +107,15 @@
+     "apps/web": {
+       // Worktree setup (scripts/setup-worktree.ts) runs this directly, and evidence
+       // fixtures run under node.
+-      "entry": ["src/epubPreviewMain.tsx!", "scripts/warm-dep-cache.ts", "test/fixtures/**/*.mjs"],
++      // The graph view's demo board is served by its own dev config, which swaps in the fixtures.
++      "entry": [
++        "src/epubPreviewMain.tsx!",
++        "scripts/warm-dep-cache.ts",
++        "test/fixtures/**/*.mjs",
++        "test/graphview-demo/main.tsx",
++        "test/graphview-demo/vite.config.ts",
++        "test/graphview-demo/*Fixture.{ts,tsx}",
++      ],
+       // UI component modules are copied and adapted as cohesive sets. Keep their
+       // named subcomponents even before they have callers; the file audit still
+       // reports an entire component module when nothing imports it.
+diff --git a/packages/contracts/src/keybindings.ts b/packages/contracts/src/keybindings.ts
+index 4bfc047af6..1f143a1541 100644
+--- a/packages/contracts/src/keybindings.ts
++++ b/packages/contracts/src/keybindings.ts
+@@ -87,6 +87,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
+   "filePicker.toggle",
+   "projectSearch.toggle",
+   "usage.open",
++  "graph.open",
+   "theme.select",
+   "appearance.cycle",
+   "themeEditor.toggle",
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 39995fa506..f2bc2919bf 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -1444,6 +1444,9 @@ importers:
+       '@tiptap/starter-kit':
+         specifier: ^3.31.3
+         version: 3.31.3
++      '@xyflow/react':
++        specifier: ^13.0.3
++        version: 13.0.3(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))
+       canvas-confetti:
+         specifier: 1.9.4
+         version: 1.9.4
+@@ -8826,6 +8829,24 @@ packages:
+     resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
+     engines: {node: '>=14.6'}
+ 
++  '@xyflow/react@13.0.3':
++    resolution: {integrity: sha512-deKfJUYe1aAMd2j6g/LL+5YRbqIeebOXNfwHhdu6qk4L+h7XRY9UcBgqVSYT8WyXSX+3k6ZGr/hnfx7hLfgUtA==}
++    engines: {node: '>=20'}
++    peerDependencies:
++      '@types/react': '>=18'
++      '@types/react-dom': '>=18'
++      react: '>=18'
++      react-dom: '>=18'
++    peerDependenciesMeta:
++      '@types/react':
++        optional: true
++      '@types/react-dom':
++        optional: true
++
++  '@xyflow/system@1.0.1':
++    resolution: {integrity: sha512-0vMyv9EbnV9lNe15USaIbBxJVuLF2awbzZNT+foIOd59Mpc2rw04oaozoms1TaSetTa376aHl7mJ/YNKqIoqJA==}
++    engines: {node: '>=20'}
++
+   '@yuku-toolchain/darwin-arm64@0.29.0':
+     resolution: {integrity: sha512-/K9IaF2LUmB2czLZcWuq6qKnADbKddhHb5Bsxh2JUExPO+E7lAdRDoN4TwBUuwHMfgashiQcn9eH2DXWCZzRHw==}
+     cpu: [arm64]
+@@ -9545,6 +9566,9 @@ packages:
+   class-variance-authority@0.7.1:
+     resolution: {integrity: sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg==}
+ 
++  classcat@5.0.5:
++    resolution: {integrity: sha512-JhZUT7JFcQy/EzW605k/ktHtncoo9vnyW/2GspNYwFlN1C/WmjuV/xtS04e9SOkL2sTdw0VAZ2UGCcQ9lR6p6w==}
++
+   cli-cursor@2.1.0:
+     resolution: {integrity: sha512-8lgKz8LmCRYZZQDpRyT2m5rKJ08TnU4tR9FFFW2rxpxR1FzWi4PQ/NfyODchAatHaUgnSPVcx/R5w6NuTBzFiw==}
+     engines: {node: '>=4'}
+@@ -13286,6 +13310,11 @@ packages:
+     resolution: {integrity: sha512-K5zQjDllxWkf7Z5xJdV0/B0WTNqx6vxG70zJE4N0kBs4LovmEYWJzQGxC9bS9RAKu3bgM40lrd5zoLJ12MQ5BA==}
+     engines: {node: '>= 0.10'}
+ 
++  react-compiler-runtime@1.0.0:
++    resolution: {integrity: sha512-rRfjYv66HlG8896yPUDONgKzG5BxZD1nV9U6rkm+7VCuvQc903C4MjcoZR4zPw53IKSOX9wMQVpA1IAbRtzQ7w==}
++    peerDependencies:
++      react: ^17.0.0 || ^18.0.0 || ^19.0.0 || ^0.0.0-experimental
++
+   react-day-picker@10.0.1:
+     resolution: {integrity: sha512-eNh6BlwcYInWaJtRv18mXQ06Ys/H6rdTZAnTaSdOYJuTpwP1JMCHNd1FDRadA+gbeinq+psdULN5Xnowy9mV8w==}
+     engines: {node: '>=18'}
+@@ -14985,6 +15014,24 @@ packages:
+       use-sync-external-store:
+         optional: true
+ 
++  zustand@5.1.0:
++    resolution: {integrity: sha512-ciJZlP48M1PTQbVQq81CGVFxHTLpZNrFjKqwjtCU34AWuXTZT/jrF3p9+fI84Cf1eSCMLapxqBy/SNTfwOBuqA==}
++    engines: {node: '>=12.20.0'}
++    peerDependencies:
++      '@types/react': '>=18.0.0'
++      immer: '>=9.0.6'
++      react: '>=18.0.0'
++      use-sync-external-store: '>=1.2.0'
++    peerDependenciesMeta:
++      '@types/react':
++        optional: true
++      immer:
++        optional: true
++      react:
++        optional: true
++      use-sync-external-store:
++        optional: true
++
+   zwitch@2.0.4:
+     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
+ 
+@@ -20367,6 +20414,33 @@ snapshots:
+ 
+   '@xmldom/xmldom@0.9.12': {}
+ 
++  '@xyflow/react@13.0.3(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))':
++    dependencies:
++      '@xyflow/system': 1.0.1
++      classcat: 5.0.5
++      react: 19.3.0
++      react-compiler-runtime: 1.0.0(react@19.3.0)
++      react-dom: 19.3.0(react@19.3.0)
++      zustand: 5.1.0(@types/react@19.3.0)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))
++    optionalDependencies:
++      '@types/react': 19.3.0
++      '@types/react-dom': 19.3.0(@types/react@19.3.0)
++    transitivePeerDependencies:
++      - immer
++      - use-sync-external-store
++
++  '@xyflow/system@1.0.1':
++    dependencies:
++      '@types/d3-drag': 3.0.7
++      '@types/d3-interpolate': 3.0.4
++      '@types/d3-selection': 3.0.13
++      '@types/d3-transition': 3.0.9
++      '@types/d3-zoom': 3.0.9
++      d3-drag: 3.0.1
++      d3-interpolate: 3.0.2
++      d3-selection: 3.0.1
++      d3-zoom: 3.0.1
++
+   '@yuku-toolchain/darwin-arm64@0.29.0':
+     optional: true
+ 
+@@ -21318,6 +21392,8 @@ snapshots:
+     dependencies:
+       clsx: 2.1.1
+ 
++  classcat@5.0.5: {}
++
+   cli-cursor@2.1.0:
+     dependencies:
+       restore-cursor: 2.0.0
+@@ -26324,6 +26400,10 @@ snapshots:
+       iconv-lite: 0.7.3
+       unpipe: 1.0.0
+ 
++  react-compiler-runtime@1.0.0(react@19.3.0):
++    dependencies:
++      react: 19.3.0
++
+   react-day-picker@10.0.1(@types/react@19.3.0)(react@19.3.0):
+     dependencies:
+       '@date-fns/tz': 1.5.0
+@@ -28171,6 +28251,12 @@ snapshots:
+       react: 19.3.0
+       use-sync-external-store: 1.7.0(react@19.3.0)
+ 
++  zustand@5.1.0(@types/react@19.3.0)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0)):
++    optionalDependencies:
++      '@types/react': 19.3.0
++      react: 19.3.0
++      use-sync-external-store: 1.7.0(react@19.3.0)
++
+   zwitch@2.0.4: {}
+ 
+   zxing-wasm@3.1.0(@types/emscripten@1.41.5):
+diff --git a/third-party-licenses.config.json b/third-party-licenses.config.json
+index 4d5b8f6138..09fa76ddcb 100644
+--- a/third-party-licenses.config.json
++++ b/third-party-licenses.config.json
+@@ -637,6 +637,14 @@
+         "copyrights": ["Copyright (c) Meta Platforms, Inc. and affiliates."]
+       }
+     },
++    {
++      "license": "MIT",
++      "name": "react-compiler-runtime",
++      "generatedNotice": {
++        "licenseId": "MIT",
++        "copyrights": ["Copyright (c) Meta Platforms, Inc. and affiliates."]
++      }
++    },
+     {
+       "name": "structured-headers",
+       "generatedNotice": {
