@@ -141,9 +141,10 @@ it("opens session windows that take the keyboard, go back into their cards, and 
   await userEvent.keyboard("{Backspace}{Backspace}");
   await userEvent.keyboard("{Escape}");
   await expect.element(windowOf("Thread alpha")).not.toBeInTheDocument();
-  expect(document.activeElement).toBe(cardOf(alpha.id));
+  await waitForFocusIn("Thread beta");
   await vi.waitFor(() => expect(hasThreadSubscription(alpha.id)).toBe(false));
 
+  cardOf(alpha.id).focus();
   await userEvent.keyboard("{Enter}");
   await waitForFocusIn("Thread alpha");
   await expect.element(composerOf("Thread alpha")).toHaveTextContent("keep this draft");
@@ -161,7 +162,7 @@ it("opens session windows that take the keyboard, go back into their cards, and 
   await windowOf("Thread beta").click({ position: uncoveredBodyPoint("Thread beta") });
   await windowOf("Thread beta").getByRole("button", { name: "Close window" }).click();
   await expect.element(windowOf("Thread beta")).not.toBeInTheDocument();
-  expect(document.activeElement).toBe(cardOf(beta.id));
+  await waitForFocusIn("Thread alpha");
 
   await app[Symbol.asyncDispose]();
   await using _reopened = await render(

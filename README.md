@@ -56,6 +56,8 @@ Lines join sessions that delegated to, forked from or messaged each other. In th
 
 Click a card to open its session in a floating window that slides out of the card. You can move it, resize it, fill the board with it (`F`) or put it back into its card (`Q`). Ctrl-click or Cmd-click opens the session in the full chat view.
 
+Escape in a window puts it back into its card and gives the keyboard to the window you used before it: the one you last clicked, dragged, resized or typed in. Press Escape again to close that one, and so on. When the last window closes, the keyboard goes to its card on the board.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/window-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/window-light.png">
@@ -167,7 +169,7 @@ To go back to the stock interface, choose **View → Restore Bundled Frontend**,
 
 ## Using GraphView
 
-Open the view with the Graph toggle in the sidebar, or with **Open graph view** in the command palette. You can also bind a key to **Graph View: Open** in Settings → Keybindings. Press `?` on the board for the full list of controls.
+Open the view with the Graph toggle in the sidebar, with **Open graph view** in the command palette, or with `Ctrl+G` from anywhere in the app. You can also bind a key to **Graph View: Open** in Settings → Keybindings. Press `?` on the board for the full list of controls.
 
 | Keys                      | Action                                                              |
 | ------------------------- | ------------------------------------------------------------------- |
@@ -186,7 +188,8 @@ Open the view with the Graph toggle in the sidebar, or with **Open graph view** 
 | `/` or `Ctrl+F`           | Search the board                                                    |
 | `Alt+F`                   | Show or hide topic labels                                           |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo a board edit                                            |
-| `G` / `U`                 | Group / ungroup the selection (also `Ctrl+G` / `Ctrl+Shift+G`)      |
+| `G` / `U`                 | Group / ungroup the selection (`Ctrl+Shift+G` also ungroups)        |
+| `Ctrl+G`                  | Go to the chat view and back (see below)                            |
 | `Ctrl+A` / `Escape`       | Select every card / clear the selection                             |
 | `Alt` + arrows            | Move the selection; hold Shift to move further                      |
 | `V` / `H`                 | Pointer tool (drag selects) / hand tool (drag pans)                 |
@@ -195,6 +198,8 @@ Open the view with the Graph toggle in the sidebar, or with **Open graph view** 
 | `?`                       | Show all controls                                                   |
 
 On macOS, use Cmd in place of Ctrl and Option in place of Alt.
+
+`Ctrl+G` also works in a session window's composer. On the board, it opens the chat view of the session that has the keyboard (a window or a card), or else of the window you used last. With no window open and no card focused, it goes back to the chat view you came from. In the chat view, it returns to the board with the camera and the windows where you left them. A focused terminal keeps `Ctrl+G`, and so does a key you bind to `Ctrl+G` in Settings → Keybindings.
 
 Mouse and trackpad:
 

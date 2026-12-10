@@ -1,3 +1,4 @@
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { ReactFlowProvider } from "@xyflow/react";
 import { plural, part, T, useGT } from "gt-react";
 
@@ -13,7 +14,11 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { SidebarInset } from "../ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { useNavigateToMainApp } from "../sidebar/mainAppLocation";
 import { GraphBoard } from "./GraphBoard";
+import { useGraphChatToggleKey } from "./GraphChatToggle";
+import { graphChatTarget } from "./graphChatToggle.logic";
+import { useOpenGraphThread } from "./GraphSessionNode";
 import { createGraphSignal, type GraphSignal } from "./graphSignal";
 import { graphGroupMembers, graphGroupOf } from "./graphGroups.logic";
 import { graphLinks, indexGraphLinks, isGraphLinkHub } from "./graphLinks.logic";
@@ -44,6 +49,18 @@ export function GraphViewPage() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(NO_SELECTION);
   const [needsYouJump] = useState(() => createGraphSignal(0));
   const sessionByKey = new Map(sessions.map((session) => [session.key, session] as const));
+  const openThread = useOpenGraphThread();
+  const navigateToMainApp = useNavigateToMainApp();
+  useGraphChatToggleKey(() => {
+    const cardKey = document.activeElement?.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+    const target = graphChatTarget({
+      focusedWindow: windows.pointer.get().focusedWindow,
+      focusedCard: cardKey !== undefined && sessionByKey.has(cardKey) ? cardKey : null,
+      open: windows.state.open,
+    });
+    const threadRef = target === null ? null : parseScopedThreadKey(target);
+    void (threadRef ? openThread(threadRef) : navigateToMainApp());
+  });
   const hueOf = (key: string) => {
     const groupId = graphGroupOf(groups.state, key, standalone);
     return groupId === null ? null : (groups.state.groups[groupId]?.colorIndex ?? null);

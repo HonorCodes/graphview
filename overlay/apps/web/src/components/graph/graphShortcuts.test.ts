@@ -51,12 +51,14 @@ describe("graphKeyBinding", () => {
     expect(commandOf(press("/", "Slash"))).toBe("search");
   });
 
-  it("groups with G and ungroups with U, keeping Ctrl+G and Ctrl+Shift+G", () => {
+  it("groups with G and ungroups with U or Ctrl+Shift+G, leaving Ctrl+G to switch views", () => {
     expect(commandOf(press("g", "KeyG"))).toBe("group");
     expect(commandOf(press("u", "KeyU"))).toBe("ungroup");
-    expect(commandOf(press("g", "KeyG", { ctrl: true }))).toBe("group");
+    expect(commandOf(press("g", "KeyG", { ctrl: true }))).toBe("toggleChat");
     expect(commandOf(press("G", "KeyG", { ctrl: true, shift: true }))).toBe("ungroup");
-    expect(commandOf(press("g", "KeyG", { meta: true }), true)).toBe("group");
+    expect(commandOf(press("g", "KeyG", { meta: true }), true)).toBe("toggleChat");
+    expect(commandOf(press("g", "KeyG", { meta: true }))).toBeNull();
+    expect(commandOf(press("g", "KeyG", { ctrl: true, alt: true }))).toBeNull();
     expect(commandOf(press("G", "KeyG", { meta: true, shift: true }), true)).toBe("ungroup");
     expect(commandOf(press("G", "KeyG", { shift: true }))).toBeNull();
   });

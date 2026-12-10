@@ -16,7 +16,10 @@ import { createGraphWindowPointer } from "./graphWindowPointer";
 
 /** What the board's keys can ask of an open window, which runs it with its own motion. */
 export interface GraphWindowControls {
-  /** Shrinks the window back into its card, as Escape inside it does. */
+  /**
+   * Shrinks the window back into its card. When the keyboard was in it, the keyboard goes on to the
+   * next most recently used window, or to the card when none is left.
+   */
   readonly dismiss: () => void;
   readonly toggleMaximized: () => void;
   /** Brings it to the front and gives its composer the keyboard. */

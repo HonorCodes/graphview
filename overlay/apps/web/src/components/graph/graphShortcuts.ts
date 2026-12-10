@@ -31,7 +31,8 @@ export type GraphKeyCommand =
   | "cycleLinks"
   | "handTool"
   | "toggleOverview"
-  | "shortcuts";
+  | "shortcuts"
+  | "toggleChat";
 
 interface GraphKeyBinding {
   readonly command: GraphKeyCommand;
@@ -169,14 +170,6 @@ export const GRAPH_KEY_BINDINGS: readonly GraphKeyBinding[] = [
     label: msg("Ungroup the selection"),
   },
   {
-    command: "group",
-    keys: ["g"],
-    mod: true,
-    shift: false,
-    label: msg("Group the selection"),
-    alias: true,
-  },
-  {
     command: "ungroup",
     keys: ["g"],
     mod: true,
@@ -220,6 +213,13 @@ export const GRAPH_KEY_BINDINGS: readonly GraphKeyBinding[] = [
     mod: false,
     shift: false,
     label: msg("Show links always, only on activity or focus, or never"),
+  },
+  {
+    command: "toggleChat",
+    keys: ["g"],
+    mod: true,
+    shift: false,
+    label: msg("Switch to the chat view and back"),
   },
   { command: "shortcuts", keys: ["?"], mod: false, label: msg("Show these controls") },
 ];

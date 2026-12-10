@@ -283,17 +283,27 @@ function GraphSessionWindow(props: {
   const shown = live ?? holding ?? rect;
 
   const dismissing = useRef(false);
+  const nextUsedWindow = useStableCallback(() => {
+    const next = windows.state.open.findLast((entry) => entry !== key);
+    return next === undefined ? undefined : windows.controls.get(next);
+  });
   // The window shrinks into its card as the board draws it now; a later pan does not move the target.
   const close = () => {
     const root = rootRef.current;
     if (dismissing.current) return;
     dismissing.current = true;
+    const hadKeyboard = root?.contains(document.activeElement) ?? false;
     const finish = () => {
+      const next = hadKeyboard ? nextUsedWindow() : undefined;
       windows.close(key);
       if (pointer.get().hoveredWindow === key) pointer.set({ hoveredWindow: null });
-      windows.returning.set(key);
-      card()?.focus();
-      windows.returning.set(null);
+      if (next) {
+        next.focus();
+      } else {
+        windows.returning.set(key);
+        card()?.focus();
+        windows.returning.set(null);
+      }
       if (motion && layer?.parentElement) flashCard(layer.parentElement, key);
     };
     if (!root || !layer) {

@@ -798,10 +798,10 @@ index cac47de8e9..065bf18685 100644
  }
  
 diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
-index 11504bc10a..396131ea36 100644
+index 11504bc10a..8c9f26b5aa 100644
 --- a/apps/web/src/i18n/translations/de.json
 +++ b/apps/web/src/i18n/translations/de.json
-@@ -23147,5 +23147,189 @@
+@@ -23147,5 +23147,190 @@
    "cae9a2562d292fb2": "Wird entfernt, wenn du dich von T3 Connect abmeldest oder das Konto wechselst.",
    "d26940b4c84bc412": "Direkte Kopplung fehlgeschlagen",
    "cf60d69dc03bf548": "Diese Route wurde während der Kopplung geändert oder entfernt.",
@@ -911,6 +911,7 @@ index 11504bc10a..396131ea36 100644
 +  "80b91abe32e46507": "Clear the selection",
 +  "dd32ac87511a8be4": "Pointer: drag on the board selects",
 +  "929c253d3b278914": "Hand: drag on the board pans",
++  "a5baa13f41ec2427": "Switch to the chat view and back",
 +  "57dab67186a3ad46": "Show these controls",
 +  "1dbd12f5b3235848": "Click a card",
 +  "3a61d3e4c884259e": "Open its session's window",
@@ -993,10 +994,10 @@ index 11504bc10a..396131ea36 100644
 +  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
  }
 diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
-index 6d1d0a7b59..8136f69231 100644
+index 6d1d0a7b59..bc15b3cd22 100644
 --- a/apps/web/src/i18n/translations/en.json
 +++ b/apps/web/src/i18n/translations/en.json
-@@ -22786,5 +22786,189 @@
+@@ -22786,5 +22786,190 @@
    "cae9a2562d292fb2": "Removed when you sign out of T3 Connect or switch accounts.",
    "d26940b4c84bc412": "Could not pair directly",
    "cf60d69dc03bf548": "This route changed or was removed while pairing.",
@@ -1106,6 +1107,7 @@ index 6d1d0a7b59..8136f69231 100644
 +  "80b91abe32e46507": "Clear the selection",
 +  "dd32ac87511a8be4": "Pointer: drag on the board selects",
 +  "929c253d3b278914": "Hand: drag on the board pans",
++  "a5baa13f41ec2427": "Switch to the chat view and back",
 +  "57dab67186a3ad46": "Show these controls",
 +  "1dbd12f5b3235848": "Click a card",
 +  "3a61d3e4c884259e": "Open its session's window",
@@ -1188,10 +1190,10 @@ index 6d1d0a7b59..8136f69231 100644
 +  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
  }
 diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
-index a6061fabf9..9f0cc9910f 100644
+index a6061fabf9..b255265680 100644
 --- a/apps/web/src/i18n/translations/es.json
 +++ b/apps/web/src/i18n/translations/es.json
-@@ -23072,5 +23072,189 @@
+@@ -23072,5 +23072,190 @@
    "cae9a2562d292fb2": "Se elimina cuando cierras sesión en T3 Connect o cambias de cuenta.",
    "d26940b4c84bc412": "No se pudo emparejar directamente",
    "cf60d69dc03bf548": "Esta ruta se modificó o se eliminó durante el emparejamiento.",
@@ -1301,6 +1303,7 @@ index a6061fabf9..9f0cc9910f 100644
 +  "80b91abe32e46507": "Clear the selection",
 +  "dd32ac87511a8be4": "Pointer: drag on the board selects",
 +  "929c253d3b278914": "Hand: drag on the board pans",
++  "a5baa13f41ec2427": "Switch to the chat view and back",
 +  "57dab67186a3ad46": "Show these controls",
 +  "1dbd12f5b3235848": "Click a card",
 +  "3a61d3e4c884259e": "Open its session's window",
@@ -1383,10 +1386,10 @@ index a6061fabf9..9f0cc9910f 100644
 +  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
  }
 diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
-index cc2d07e698..66679d99c0 100644
+index cc2d07e698..ec1872b774 100644
 --- a/apps/web/src/i18n/translations/fr.json
 +++ b/apps/web/src/i18n/translations/fr.json
-@@ -23183,5 +23183,189 @@
+@@ -23183,5 +23183,190 @@
    "cae9a2562d292fb2": "Supprimé lorsque vous vous déconnectez de T3 Connect ou changez de compte.",
    "d26940b4c84bc412": "Impossible d’associer directement",
    "cf60d69dc03bf548": "Cette route a été modifiée ou supprimée pendant l’association.",
@@ -1496,6 +1499,7 @@ index cc2d07e698..66679d99c0 100644
 +  "80b91abe32e46507": "Clear the selection",
 +  "dd32ac87511a8be4": "Pointer: drag on the board selects",
 +  "929c253d3b278914": "Hand: drag on the board pans",
++  "a5baa13f41ec2427": "Switch to the chat view and back",
 +  "57dab67186a3ad46": "Show these controls",
 +  "1dbd12f5b3235848": "Click a card",
 +  "3a61d3e4c884259e": "Open its session's window",
@@ -1578,10 +1582,10 @@ index cc2d07e698..66679d99c0 100644
 +  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
  }
 diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
-index b7d47cef34..a60518c4c5 100644
+index b7d47cef34..c91a9547f9 100644
 --- a/apps/web/src/i18n/translations/ja.json
 +++ b/apps/web/src/i18n/translations/ja.json
-@@ -22062,5 +22062,189 @@
+@@ -22062,5 +22062,190 @@
    "cae9a2562d292fb2": "T3 Connect からサインアウトするか、アカウントを切り替えると削除されます。",
    "d26940b4c84bc412": "直接ペアリングできませんでした",
    "cf60d69dc03bf548": "ペアリング中にこのルートが変更または削除されました。",
@@ -1691,6 +1695,7 @@ index b7d47cef34..a60518c4c5 100644
 +  "80b91abe32e46507": "Clear the selection",
 +  "dd32ac87511a8be4": "Pointer: drag on the board selects",
 +  "929c253d3b278914": "Hand: drag on the board pans",
++  "a5baa13f41ec2427": "Switch to the chat view and back",
 +  "57dab67186a3ad46": "Show these controls",
 +  "1dbd12f5b3235848": "Click a card",
 +  "3a61d3e4c884259e": "Open its session's window",
@@ -1773,10 +1778,10 @@ index b7d47cef34..a60518c4c5 100644
 +  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
  }
 diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
-index 3159485442..5dca02a100 100644
+index 3159485442..b4f94dcb0d 100644
 --- a/apps/web/src/i18n/translations/ko.json
 +++ b/apps/web/src/i18n/translations/ko.json
-@@ -21895,5 +21895,189 @@
+@@ -21895,5 +21895,190 @@
    "cae9a2562d292fb2": "T3 Connect에서 로그아웃하거나 계정을 전환하면 제거됩니다.",
    "d26940b4c84bc412": "직접 페어링하지 못했습니다",
    "cf60d69dc03bf548": "페어링 중에 이 경로가 변경되거나 삭제되었습니다.",
@@ -1886,6 +1891,7 @@ index 3159485442..5dca02a100 100644
 +  "80b91abe32e46507": "Clear the selection",
 +  "dd32ac87511a8be4": "Pointer: drag on the board selects",
 +  "929c253d3b278914": "Hand: drag on the board pans",
++  "a5baa13f41ec2427": "Switch to the chat view and back",
 +  "57dab67186a3ad46": "Show these controls",
 +  "1dbd12f5b3235848": "Click a card",
 +  "3a61d3e4c884259e": "Open its session's window",
@@ -1968,10 +1974,10 @@ index 3159485442..5dca02a100 100644
 +  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
  }
 diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
-index e92469496b..c1fe315ade 100644
+index e92469496b..0aa4e86725 100644
 --- a/apps/web/src/i18n/translations/pl.json
 +++ b/apps/web/src/i18n/translations/pl.json
-@@ -24713,5 +24713,189 @@
+@@ -24713,5 +24713,190 @@
    "cae9a2562d292fb2": "Usuwane po wylogowaniu z T3 Connect lub zmianie konta.",
    "d26940b4c84bc412": "Nie udało się sparować bezpośrednio",
    "cf60d69dc03bf548": "Podczas parowania ta trasa została zmieniona lub usunięta.",
@@ -2081,6 +2087,7 @@ index e92469496b..c1fe315ade 100644
 +  "80b91abe32e46507": "Clear the selection",
 +  "dd32ac87511a8be4": "Pointer: drag on the board selects",
 +  "929c253d3b278914": "Hand: drag on the board pans",
++  "a5baa13f41ec2427": "Switch to the chat view and back",
 +  "57dab67186a3ad46": "Show these controls",
 +  "1dbd12f5b3235848": "Click a card",
 +  "3a61d3e4c884259e": "Open its session's window",
@@ -2163,10 +2170,10 @@ index e92469496b..c1fe315ade 100644
 +  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
  }
 diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
-index 18af867b5e..8cc6fed535 100644
+index 18af867b5e..531a74e663 100644
 --- a/apps/web/src/i18n/translations/pt-BR.json
 +++ b/apps/web/src/i18n/translations/pt-BR.json
-@@ -23088,5 +23088,189 @@
+@@ -23088,5 +23088,190 @@
    "cae9a2562d292fb2": "Removido quando você sai do T3 Connect ou troca de conta.",
    "d26940b4c84bc412": "Não foi possível parear diretamente",
    "cf60d69dc03bf548": "Esta rota foi alterada ou removida durante o pareamento.",
@@ -2276,6 +2283,7 @@ index 18af867b5e..8cc6fed535 100644
 +  "80b91abe32e46507": "Clear the selection",
 +  "dd32ac87511a8be4": "Pointer: drag on the board selects",
 +  "929c253d3b278914": "Hand: drag on the board pans",
++  "a5baa13f41ec2427": "Switch to the chat view and back",
 +  "57dab67186a3ad46": "Show these controls",
 +  "1dbd12f5b3235848": "Click a card",
 +  "3a61d3e4c884259e": "Open its session's window",
@@ -2358,10 +2366,10 @@ index 18af867b5e..8cc6fed535 100644
 +  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
  }
 diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
-index 5e1bb52ce8..4ce7b2c3c3 100644
+index 5e1bb52ce8..6710fc2bc4 100644
 --- a/apps/web/src/i18n/translations/ru.json
 +++ b/apps/web/src/i18n/translations/ru.json
-@@ -24551,5 +24551,189 @@
+@@ -24551,5 +24551,190 @@
    "cae9a2562d292fb2": "Удаляется при выходе из T3 Connect или смене аккаунта.",
    "d26940b4c84bc412": "Не удалось выполнить прямое сопряжение",
    "cf60d69dc03bf548": "Во время сопряжения этот маршрут был изменён или удалён.",
@@ -2471,6 +2479,7 @@ index 5e1bb52ce8..4ce7b2c3c3 100644
 +  "80b91abe32e46507": "Clear the selection",
 +  "dd32ac87511a8be4": "Pointer: drag on the board selects",
 +  "929c253d3b278914": "Hand: drag on the board pans",
++  "a5baa13f41ec2427": "Switch to the chat view and back",
 +  "57dab67186a3ad46": "Show these controls",
 +  "1dbd12f5b3235848": "Click a card",
 +  "3a61d3e4c884259e": "Open its session's window",
@@ -2553,10 +2562,10 @@ index 5e1bb52ce8..4ce7b2c3c3 100644
 +  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
  }
 diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
-index 723ce4cba6..a1b7ce19b1 100644
+index 723ce4cba6..70c8918090 100644
 --- a/apps/web/src/i18n/translations/sv.json
 +++ b/apps/web/src/i18n/translations/sv.json
-@@ -22921,5 +22921,189 @@
+@@ -22921,5 +22921,190 @@
    "cae9a2562d292fb2": "Tas bort när du loggar ut från T3 Connect eller byter konto.",
    "d26940b4c84bc412": "Det gick inte att parkoppla direkt",
    "cf60d69dc03bf548": "Den här rutten ändrades eller togs bort under parkopplingen.",
@@ -2666,6 +2675,7 @@ index 723ce4cba6..a1b7ce19b1 100644
 +  "80b91abe32e46507": "Clear the selection",
 +  "dd32ac87511a8be4": "Pointer: drag on the board selects",
 +  "929c253d3b278914": "Hand: drag on the board pans",
++  "a5baa13f41ec2427": "Switch to the chat view and back",
 +  "57dab67186a3ad46": "Show these controls",
 +  "1dbd12f5b3235848": "Click a card",
 +  "3a61d3e4c884259e": "Open its session's window",
@@ -2748,10 +2758,10 @@ index 723ce4cba6..a1b7ce19b1 100644
 +  "e9412b00ee6bd521": "Where the graph view puts a hub's linked sessions. Orbit sets them on rings round the hub, clear of its links. Lattice packs them in aligned rows and columns round the hub. Grid places them in the board's slots near the hub. Changing it lays the board out again."
  }
 diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
-index e20c5c1191..65dc61ed16 100644
+index e20c5c1191..16f08e95e6 100644
 --- a/apps/web/src/i18n/translations/zh.json
 +++ b/apps/web/src/i18n/translations/zh.json
-@@ -21514,5 +21514,189 @@
+@@ -21514,5 +21514,190 @@
    "cae9a2562d292fb2": "退出 T3 Connect 或切换账号时会被移除。",
    "d26940b4c84bc412": "无法直接配对",
    "cf60d69dc03bf548": "配对期间，此线路已更改或移除。",
@@ -2861,6 +2871,7 @@ index e20c5c1191..65dc61ed16 100644
 +  "80b91abe32e46507": "Clear the selection",
 +  "dd32ac87511a8be4": "Pointer: drag on the board selects",
 +  "929c253d3b278914": "Hand: drag on the board pans",
++  "a5baa13f41ec2427": "Switch to the chat view and back",
 +  "57dab67186a3ad46": "Show these controls",
 +  "1dbd12f5b3235848": "Click a card",
 +  "3a61d3e4c884259e": "Open its session's window",
@@ -3096,23 +3107,25 @@ index adae0ab091..14f184e1af 100644
    ChatNewRoute: ChatNewRoute,
    ChatPullRequestsRoute: ChatPullRequestsRoute,
 diff --git a/apps/web/src/routes/_chat.tsx b/apps/web/src/routes/_chat.tsx
-index c65ed39028..a040a237d7 100644
+index c65ed39028..b852a8bd64 100644
 --- a/apps/web/src/routes/_chat.tsx
 +++ b/apps/web/src/routes/_chat.tsx
-@@ -1,6 +1,9 @@
+@@ -1,6 +1,10 @@
  import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
  
 +import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 +
  import { ThreadRouteView } from "../components/ThreadRouteView";
++import { GraphChatToggle } from "../components/graph/GraphChatToggle";
 +import { GraphNeedsYouWatcher } from "../components/graph/GraphNeedsYouWatcher";
  import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
  import { isAppModalPage } from "../components/sidebar/mainAppLocation";
  import { SidebarInset } from "../components/ui/sidebar";
-@@ -26,6 +29,11 @@ function ChatRouteLayout() {
+@@ -26,6 +30,12 @@ function ChatRouteLayout() {
        )}
        {modalOpen ? <Outlet /> : null}
        <GlobalVoiceInputIndicator hidden={modalOpen} />
++      <GraphChatToggle />
 +      <GraphNeedsYouWatcher
 +        shownThreadKey={
 +          shownTarget?.kind === "server" ? scopedThreadKey(shownTarget.threadRef) : null
