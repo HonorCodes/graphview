@@ -246,3 +246,133 @@ it("walks Tab out from the centre of the view through pan, open, type, dismiss a
   expect(await tab()).toBe(middle);
   localStorage.removeItem("t3code:graph-view:auto-group");
 });
+
+/** A point on a window's own body that no other window covers, away from its controls. */
+function uncoveredBodyPoint(title: string) {
+  const element = windowOf(title).element();
+  const rect = element.getBoundingClientRect();
+  for (let y = rect.height * 0.25; y < rect.height * 0.75; y += 12) {
+    for (let x = rect.width - 14; x > 14; x -= 12) {
+      const top = document.elementFromPoint(rect.left + x, rect.top + y);
+      if (top && element.contains(top) && !top.closest("button, [contenteditable], a")) {
+        return { x, y };
+      }
+    }
+  }
+  throw new Error(`No uncovered point in ${title}`);
+}
+
+async function renderLooseBoard(names: readonly string[]) {
+  const threads = names.map((name) => threadWithHistory(name, 1));
+  const environment = installFakeEnvironment(threads, { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  localStorage.removeItem("t3code:graph-view:windows");
+  localStorage.removeItem("t3code:graph-view:layout");
+  localStorage.removeItem("t3code:graph-view:groups");
+  localStorage.setItem("t3code:graph-view:auto-group", "false");
+  await page.viewport(1400, 900);
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/graph"] }));
+  await router.load();
+  const app = await render(<AppRoot router={router} />, { router: false });
+  await vi.waitFor(
+    () => expect(document.querySelectorAll("[data-graph-card]")).toHaveLength(names.length),
+    { timeout: 10_000 },
+  );
+  return {
+    threads,
+    router,
+    async [Symbol.asyncDispose]() {
+      await app[Symbol.asyncDispose]();
+      environment[Symbol.dispose]();
+      localStorage.removeItem("t3code:graph-view:auto-group");
+    },
+  };
+}
+
+/** Clicks a window's body, which brings it to the front, then replaces its composer's draft. */
+async function typeIn(title: string, text: string) {
+  await windowOf(title).click({ position: uncoveredBodyPoint(title) });
+  await composerOf(title).click();
+  await userEvent.keyboard(`{Control>}a{/Control}{Backspace}${text}`);
+  await expect.element(composerOf(title)).toHaveTextContent(text);
+}
+
+it("closes one session window per Escape, the most recently used first, until none is left", async () => {
+  await using board = await renderLooseBoard(["alpha", "beta", "gamma"]);
+  const [alpha, beta, gamma] = board.threads;
+  for (const thread of [alpha!, beta!, gamma!]) {
+    cardOf(thread.id).click();
+    await waitForFocusIn(thread.title);
+  }
+  await typeIn(beta!.title, "b");
+  await typeIn(alpha!.title, "a");
+
+  await userEvent.keyboard("{Escape}");
+  await expect.element(windowOf(alpha!.title)).not.toBeInTheDocument();
+  await waitForFocusIn(beta!.title);
+  await expect.element(windowOf(gamma!.title)).toBeVisible();
+
+  await userEvent.keyboard("{Escape}");
+  await expect.element(windowOf(beta!.title)).not.toBeInTheDocument();
+  await waitForFocusIn(gamma!.title);
+
+  await userEvent.keyboard("{Escape}");
+  await expect.element(windowOf(gamma!.title)).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(document.activeElement).toBe(cardOf(gamma!.id)));
+  expect(document.querySelectorAll("[data-graph-window]")).toHaveLength(0);
+});
+
+it("switches with Ctrl+G from the board to the chat view of the session in use and back", async () => {
+  await using board = await renderLooseBoard(["alpha", "beta"]);
+  const [alpha, beta] = board.threads;
+  const { router } = board;
+  const transform = () => document.querySelector<HTMLElement>(".react-flow__viewport")!.style;
+  const boardAtRest = () =>
+    vi.waitFor(() =>
+      expect(document.querySelector("[data-graph-view]")!.hasAttribute("data-graph-moving")).toBe(
+        false,
+      ),
+    );
+
+  focusBoard();
+  const fitted = transform().transform;
+  await userEvent.keyboard("{d>}");
+  await vi.waitFor(() => expect(transform().transform).not.toBe(fitted));
+  await userEvent.keyboard("{/d}");
+  await boardAtRest();
+
+  cardOf(alpha!.id).click();
+  await waitForFocusIn(alpha!.title);
+  cardOf(beta!.id).click();
+  await waitForFocusIn(beta!.title);
+  await boardAtRest();
+  const camera = transform().transform;
+
+  await userEvent.keyboard("{Control>}g{/Control}");
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${beta!.id}`),
+  );
+  expect(document.querySelector("[data-graph-view]")).toBeNull();
+
+  await userEvent.keyboard("{Control>}g{/Control}");
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/graph"));
+  await vi.waitFor(() => expect(document.querySelectorAll("[data-graph-card]")).toHaveLength(2));
+  expect(transform().transform).toBe(camera);
+  await expect.element(windowOf(alpha!.title)).toBeVisible();
+  await expect.element(windowOf(beta!.title)).toBeVisible();
+
+  focusBoard();
+  await userEvent.keyboard("{Control>}a{/Control}");
+  await vi.waitFor(() =>
+    expect(document.querySelectorAll(".react-flow__node.selected")).toHaveLength(2),
+  );
+  const groups = localStorage.getItem("t3code:graph-view:groups");
+  await userEvent.keyboard("{Control>}g{/Control}");
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${beta!.id}`),
+  );
+  expect(localStorage.getItem("t3code:graph-view:groups")).toBe(groups);
+});

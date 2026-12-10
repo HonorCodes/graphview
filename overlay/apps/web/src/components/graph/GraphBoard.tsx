@@ -1885,7 +1885,7 @@ export function GraphBoard(props: {
         ? "window"
         : "board";
     const binding = graphBoardKeyBinding(event, focus, isMacPlatform(navigator.platform));
-    if (binding === null) return;
+    if (binding === null || binding.command === "toggleChat") return;
     // A focused control keeps its own Enter and Space.
     if ((event.key === "Enter" || event.key === " ") && target.closest("button, a")) return;
     event.preventDefault();
@@ -2028,6 +2028,7 @@ export function GraphBoard(props: {
         return;
       case "pan":
       case "fit":
+      case "toggleChat":
         return;
     }
   };
